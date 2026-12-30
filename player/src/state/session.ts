@@ -49,6 +49,10 @@ export const useSession = create<Store>()((set, get) => ({
 const fail = (e: unknown) => void toast({ text: message(e), tone: 'error' })
 const cycle: Record<Repeat, Repeat> = { off: 'all', all: 'one', one: 'off' }
 
+/** Bedienung einer fremden Quelle, solange sie die Wiedergabeleiste belegt. */
+export interface External { toggle: () => void; next: () => void; previous: () => void; nudge: (delta: number) => void; shuffle: () => void; repeat: () => void; like: () => unknown }
+export const external: { current: External | null } = { current: null }
+
 export const player = {
   toggle: () => {
     const s = useSession.getState()

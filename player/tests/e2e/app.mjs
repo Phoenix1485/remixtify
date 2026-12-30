@@ -26,12 +26,13 @@ const freePort = () =>
     })
   })
 
-export async function launch({ data = mkdtempSync(join(tmpdir(), 'remixtify-')), args = '', audio = 'null', onboard = true } = {}) {
+export async function launch({ data = mkdtempSync(join(tmpdir(), 'remixtify-')), args = '', audio = 'null', onboard = true, env = {} } = {}) {
   const port = await freePort()
   const started = performance.now()
   const child = spawn(binary(), [], {
     env: {
       ...process.env,
+      ...env,
       REMIXTIFY_DATA: data,
       REMIXTIFY_AUDIO: audio,
       REMIXTIFY_TEST: '1',

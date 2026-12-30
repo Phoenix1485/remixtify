@@ -8,7 +8,7 @@ import { useLibrary } from './library'
 import { useScan } from './scan'
 import { useSession } from './session'
 import { useSettings } from './settings'
-import { useSpotify } from './spotify'
+import { loadLibrary, spotify, start, useSpotify, watchSession } from './spotify'
 import { toast } from './toast'
 import { useUi } from './ui'
 
@@ -44,7 +44,11 @@ export async function boot(mini: boolean): Promise<() => void> {
       on('problem', (p) => {
         toast({ text: p.title ? `${p.title}: ${p.message}` : p.message, tone: 'error', action: p.trackId ? { label: t('Anzeigen'), run: () => useUi.getState().go('local', undefined, { view: 'missing' }) } : undefined })
       }),
-      on('timer', () => toast({ text: t('Der Timer hat die Wiedergabe angehalten') })),
+      on('timer', () => {
+        if (useSpotify.getState().active) spotify.leave()
+        toast({ text: t('Der Timer hat die Wiedergabe angehalten') })
+      }),
+      watchSession(),
     )
     void getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload
@@ -69,6 +73,7 @@ export async function boot(mini: boolean): Promise<() => void> {
     useApp.setState({ ready: true, version: b.version, platform: b.platform, startupMs: b.startupMs, providers: b.providers, update: b.update })
     if (!b.settings) useSettings.setState({ name: b.userName.charAt(0).toUpperCase() + b.userName.slice(1) })
     if (!mini) {
+      if (b.spotify) void Promise.all([start(), loadLibrary()])
       const s = useSettings.getState()
       const last = s.lastRoute as Parameters<ReturnType<typeof useUi.getState>['go']>[0]
       if (last !== 'home' && s.onboarded) useUi.setState({ history: [{ view: 'home', key: -1, state: {} }, { view: last, key: 0, state: {} }], index: 1 })

@@ -1,5 +1,5 @@
-//! Spotify über die offizielle Web API. Remixtify steuert nur ein vorhandenes Spotify-Gerät fern,
-//! es fließt kein Spotify-Ton durch die eigene Engine.
+//! Spotify über die offizielle Web API. Den Ton spielt das Web Playback SDK in der WebView,
+//! durch die eigene Engine fließt nichts davon.
 use super::feeds::agent;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::Rng;
@@ -13,8 +13,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SCOPES: &str =
-    "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative";
+const SCOPES: &str = "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state \
+     user-read-currently-playing user-read-recently-played user-library-read user-library-modify user-follow-read \
+     playlist-read-private playlist-read-collaborative";
 const SERVICE: &str = "dev.remixtify.player";
 
 #[derive(Clone)]
@@ -37,6 +38,8 @@ struct Access {
 pub struct Client {
     ends: Endpoints,
     access: Mutex<Option<Access>>,
+    /// Nur eine Erneuerung zur Zeit. Spotify tauscht das Refresh-Token aus, eine zweite liefe ins Leere.
+    renew: Mutex<()>,
     store: Box<dyn TokenStore>,
 }
 
@@ -153,7 +156,9 @@ impl std::fmt::Display for ApiError {
         match self {
             Self::NotConnected => write!(f, "Spotify ist nicht verbunden"),
             Self::Expired => write!(f, "Die Verbindung zu Spotify ist abgelaufen. Bitte neu verbinden."),
-            Self::Status(403, m) => write!(f, "Spotify erlaubt das nicht: {m}. Für die Steuerung ist Premium nötig."),
+            Self::Status(403, m) if m.contains("scope") => write!(f, "Der Verbindung fehlen Rechte. Bitte trennen und neu anmelden."),
+            Self::Status(403, m) if m.contains("registered") => write!(f, "Dieses Konto ist in deiner Spotify-App nicht freigegeben. Trage es dort unter User Management ein."),
+            Self::Status(403, m) => write!(f, "Spotify erlaubt das nicht: {m}. Zum Abspielen ist Premium nötig."),
             Self::Status(404, _) => write!(f, "Kein aktives Spotify-Gerät. Öffne Spotify auf einem Gerät."),
             Self::Status(429, m) => write!(f, "Zu viele Anfragen an Spotify. {m}"),
             Self::Status(c, m) => write!(f, "Spotify antwortet mit {c}: {m}"),
@@ -164,7 +169,7 @@ impl std::fmt::Display for ApiError {
 
 impl Client {
     pub fn new(ends: Endpoints, store: Box<dyn TokenStore>) -> Self {
-        Self { ends, access: Mutex::new(None), store }
+        Self { ends, access: Mutex::new(None), renew: Mutex::new(()), store }
     }
 
     pub fn connected(&self) -> bool {
@@ -236,23 +241,37 @@ impl Client {
         Ok(token.into())
     }
 
+    fn valid(&self) -> Option<String> {
+        self.access.lock().unwrap().as_ref().filter(|a| a.expires > Instant::now()).map(|a| a.token.clone())
+    }
+
     fn bearer(&self) -> Result<String, ApiError> {
-        if let Some(a) = &*self.access.lock().unwrap()
-            && a.expires > Instant::now()
-        {
-            return Ok(a.token.clone());
+        if let Some(t) = self.valid() {
+            return Ok(t);
+        }
+        let _one = self.renew.lock().unwrap();
+        if let Some(t) = self.valid() {
+            return Ok(t);
         }
         let s = self.store.load().ok_or(ApiError::NotConnected)?;
         self.token(&s.client_id, &[("grant_type", "refresh_token"), ("refresh_token", &s.refresh_token), ("client_id", &s.client_id)])
     }
 
+    /// Ein abgelehnter Zugang wird einmal erneuert, erst danach gilt die Verbindung als abgelaufen.
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
+        match self.send(method, path, &body) {
+            Err(ApiError::Expired) if self.connected() => self.send(method, path, &body),
+            r => r,
+        }
+    }
+
+    fn send(&self, method: &str, path: &str, body: &Option<Value>) -> Result<Value, ApiError> {
         let url = format!("{}{path}", self.ends.api);
         let auth = format!("Bearer {}", self.bearer()?);
         let a = agent();
         let send = |b: ureq::RequestBuilder<ureq::typestate::WithBody>| {
             let b = b.header("Authorization", &auth).config().http_status_as_error(false).build();
-            match &body {
+            match body {
                 Some(v) => b.send_json(v),
                 None => b.send_empty(),
             }
@@ -260,6 +279,7 @@ impl Client {
         let res = match method {
             "PUT" => send(a.put(&url)),
             "POST" => send(a.post(&url)),
+            "DELETE" => a.delete(&url).header("Authorization", &auth).config().http_status_as_error(false).build().call(),
             _ => a.get(&url).header("Authorization", &auth).config().http_status_as_error(false).build().call(),
         }
         .map_err(|e| ApiError::Network(e.to_string()))?;
@@ -278,45 +298,95 @@ impl Client {
         }
     }
 
-    pub fn state(&self) -> Result<Value, ApiError> {
-        self.call("GET", "/me/player", None)
+    /// Liest nur die Bereiche, die die Oberfläche braucht.
+    pub fn get(&self, path: &str) -> Result<Value, ApiError> {
+        if !readable(path) {
+            return Err(ApiError::Status(400, "Unbekannte Anfrage".into()));
+        }
+        self.call("GET", path, None)
     }
 
-    pub fn devices(&self) -> Result<Value, ApiError> {
-        self.call("GET", "/me/player/devices", None)
+    /// Zugang für das Web Playback SDK, das ihn beim Verbinden und nach Ablauf anfordert.
+    pub fn access_token(&self) -> Result<String, ApiError> {
+        self.bearer()
     }
 
-    pub fn playlists(&self) -> Result<Value, ApiError> {
-        self.call("GET", "/me/playlists?limit=50", None)
-    }
-
-    pub fn search(&self, q: &str) -> Result<Value, ApiError> {
-        self.call("GET", &format!("/search?{}", query(&[("q", q), ("type", "track,album,playlist"), ("limit", "10")])), None)
-    }
-
-    /// Einzige Steuerbefehle, die an Spotify gehen.
+    /// Einzige Befehle, die bei Spotify etwas ändern.
     pub fn control(&self, action: &str, arg: &Value) -> Result<Value, ApiError> {
         let n = |k: &str| arg[k].as_i64().unwrap_or(0);
+        let text = |k: &str| arg[k].as_str().unwrap_or("");
+        let on = |k: &str| arg[k].as_bool().unwrap_or(false);
+        // Ohne Angabe gilt ein Befehl dem Gerät, das gerade spielt.
+        let to = |path: &str, pairs: &[(&str, &str)]| {
+            let mut all = pairs.to_vec();
+            if !text("device").is_empty() {
+                all.push(("device_id", text("device")));
+            }
+            if all.is_empty() { path.to_string() } else { format!("{path}?{}", query(&all)) }
+        };
         match action {
             "play" => {
                 let mut body = serde_json::Map::new();
                 if let Some(c) = arg["context"].as_str() {
                     body.insert("context_uri".into(), json!(c));
+                    if let Some(u) = arg["uri"].as_str() {
+                        body.insert("offset".into(), json!({ "uri": u }));
+                    }
+                } else if arg["uris"].is_array() {
+                    body.insert("uris".into(), arg["uris"].clone());
                 }
-                if let Some(u) = arg["uri"].as_str() {
-                    body.insert("uris".into(), json!([u]));
-                }
-                self.call("PUT", "/me/player/play", (!body.is_empty()).then_some(Value::Object(body)))
+                self.call("PUT", &to("/me/player/play", &[]), (!body.is_empty()).then_some(Value::Object(body)))
             }
             "pause" => self.call("PUT", "/me/player/pause", None),
             "next" => self.call("POST", "/me/player/next", None),
             "previous" => self.call("POST", "/me/player/previous", None),
-            "seek" => self.call("PUT", &format!("/me/player/seek?position_ms={}", n("ms").max(0)), None),
             "volume" => self.call("PUT", &format!("/me/player/volume?volume_percent={}", n("percent").clamp(0, 100)), None),
-            "transfer" => self.call("PUT", "/me/player", Some(json!({ "device_ids": [arg["device"].as_str().unwrap_or("")], "play": true }))),
+            "shuffle" => self.call("PUT", &to("/me/player/shuffle", &[("state", if on("on") { "true" } else { "false" })]), None),
+            "repeat" => {
+                let mode = match text("mode") {
+                    "all" => "context",
+                    "one" => "track",
+                    _ => "off",
+                };
+                self.call("PUT", &to("/me/player/repeat", &[("state", mode)]), None)
+            }
+            "queue" => self.call("POST", &to("/me/player/queue", &[("uri", text("uri"))]), None),
+            "like" => {
+                let path = format!("/me/library?{}", query(&[("uris", text("uri"))]));
+                self.call(if on("on") { "PUT" } else { "DELETE" }, &path, None)
+            }
+            "transfer" => self.call("PUT", "/me/player", Some(json!({ "device_ids": [text("device")], "play": on("play") }))),
             _ => Err(ApiError::Status(400, "Unbekannter Befehl".into())),
         }
     }
+}
+
+fn readable(path: &str) -> bool {
+    const ROOTS: [&str; 5] = ["/me", "/playlists/", "/albums/", "/artists/", "/search?"];
+    let clean = path.split('?').next().unwrap_or("");
+    ROOTS.iter().any(|r| path.starts_with(r)) && clean.chars().all(|c| c.is_ascii_alphanumeric() || "/-_".contains(c)) && !clean.contains("//")
+}
+
+/// Hält die Anmeldung nur im Arbeitsspeicher. Testläufe berühren so nie das echte Konto.
+pub struct Volatile(pub Mutex<Option<Saved>>);
+
+impl TokenStore for Volatile {
+    fn load(&self) -> Option<Saved> {
+        self.0.lock().unwrap().clone()
+    }
+    fn save(&self, s: Option<&Saved>) -> Result<(), String> {
+        *self.0.lock().unwrap() = s.cloned();
+        Ok(())
+    }
+}
+
+/// Im Test zeigt `REMIXTIFY_SPOTIFY` auf einen Gegenserver.
+pub fn client(testing: bool) -> Client {
+    if !testing {
+        return Client::new(Endpoints::default(), Box::new(Keyring));
+    }
+    let ends = std::env::var("REMIXTIFY_SPOTIFY").map_or_else(|_| Endpoints::default(), |b| Endpoints { accounts: b.clone(), api: b });
+    Client::new(ends, Box::new(Volatile(Mutex::new(None))))
 }
 
 #[cfg(test)]
@@ -421,9 +491,53 @@ mod tests {
     fn revoked_grant_disconnects() {
         let (addr, _) = server(vec![(400, r#"{"error":"invalid_grant"}"#)]);
         let (c, m) = client(&addr, saved());
-        assert_eq!(c.state().unwrap_err(), ApiError::Expired);
+        assert_eq!(c.get("/me").unwrap_err(), ApiError::Expired);
         assert!(m.load().is_none());
-        assert_eq!(c.state().unwrap_err(), ApiError::NotConnected);
+        assert_eq!(c.get("/me").unwrap_err(), ApiError::NotConnected);
+    }
+
+    #[test]
+    fn rejected_token_is_renewed_once() {
+        let token = r#"{"access_token":"AT","expires_in":3600}"#;
+        let (addr, log) = server(vec![(200, token), (401, "{}"), (200, token), (200, r#"{"id":"ich"}"#)]);
+        let (c, _) = client(&addr, saved());
+        assert_eq!(c.get("/me").unwrap()["id"], "ich");
+        assert_eq!(log.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn parallel_requests_share_one_renewal() {
+        let (addr, log) = server(vec![(200, r#"{"access_token":"AT","refresh_token":"neu","expires_in":3600}"#)]);
+        let (c, _) = client(&addr, saved());
+        std::thread::scope(|s| {
+            for _ in 0..6 {
+                s.spawn(|| assert_eq!(c.access_token().unwrap(), "AT"));
+            }
+        });
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn playback_targets_device_context_and_track() {
+        let (addr, log) = server(vec![(200, r#"{"access_token":"AT","expires_in":3600}"#), (204, ""), (200, "")]);
+        let (c, _) = client(&addr, saved());
+        c.control("play", &json!({ "device": "D1", "context": "spotify:album:x", "uri": "spotify:track:y" })).unwrap();
+        c.control("like", &json!({ "uri": "spotify:track:y", "on": false })).unwrap();
+        let l = log.lock().unwrap();
+        assert!(l[1].starts_with("PUT /me/player/play?device_id=D1 "));
+        let body: Value = serde_json::from_str(l[1].split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body, json!({ "context_uri": "spotify:album:x", "offset": { "uri": "spotify:track:y" } }));
+        assert!(l[2].starts_with("DELETE /me/library?uris=spotify%3Atrack%3Ay "));
+    }
+
+    #[test]
+    fn only_known_areas_are_readable() {
+        for ok in ["/me", "/me/playlists?limit=50", "/playlists/37i9/items?offset=50", "/search?q=a%2Fb"] {
+            assert!(readable(ok), "{ok}");
+        }
+        for bad in ["/users/x", "me", "/playlists/../me", "//example.org", "/me@example.org/", "/albums/a b"] {
+            assert!(!readable(bad), "{bad}");
+        }
     }
 
     #[test]

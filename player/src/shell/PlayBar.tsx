@@ -15,8 +15,10 @@ import { primaryArtist, useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
 import { player, useCurrentTrack, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
+import { useSpotify } from '@/state/spotify'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
+import { SpotifyBar } from './SpotifyBar'
 
 const I = { size: 19, strokeWidth: 1.7, 'aria-hidden': true } as const
 
@@ -98,7 +100,7 @@ export function Devices() {
           {list?.length === 0 && <p className="sub p-3">{t('Kein weiteres Gerät gefunden. Schließe eines an und öffne die Liste erneut.')}</p>}
           <div className="menu-sep" />
           <div className="px-2.5 py-1.5"><Volume /></div>
-          <button type="button" className="menu-item" onClick={() => { setOpen(false); useUi.getState().go('spotify') }}><Waypoints size={17} aria-hidden /> {t('Externe Spotify-Sitzung steuern')}</button>
+          <button type="button" className="menu-item" onClick={() => { setOpen(false); useUi.getState().go('spotify') }}><Waypoints size={17} aria-hidden /> {t('Spotify öffnen')}</button>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -158,7 +160,11 @@ export function useMoreItems(track: Track | undefined, withStage = true): MenuIt
   ]
 }
 
-export function PlayBar({ narrow, covered }: { narrow: boolean; covered: boolean }) {
+export function PlayBar(props: { narrow: boolean; covered: boolean }) {
+  return useSpotify((s) => s.active) ? <SpotifyBar {...props} /> : <LocalBar {...props} />
+}
+
+function LocalBar({ narrow, covered }: { narrow: boolean; covered: boolean }) {
   const track = useCurrentTrack()
   const panel = useUi((s) => s.panel)
   const { setPanel, setStage } = useUi.getState()

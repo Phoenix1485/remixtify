@@ -1,7 +1,10 @@
 # Bekannte Einschränkungen
 
 **Nicht mit echten Konten geprüft**
-- Spotify: Anmeldung, Token-Erneuerung, Widerruf und Befehle sind gegen einen lokalen Gegenserver getestet. Mit einem echten Konto lief die Verbindung noch nicht, dafür fehlt eine Client-ID.
+- Spotify: Anmeldung, Bibliothek und Wiedergabe sind gegen einen nachgestellten Dienst getestet. Das echte Web Playback SDK lädt in der App, mit einem echten Premium-Konto lief es noch nicht.
+- Spotify verlangt Premium, eine eigene Client-ID und erlaubt je Client-ID höchstens fünf weitere Konten.
+- Der Mini-Player, der Discord-Status, der Equalizer, Songtexte und Kinomodi gelten nur für lokale Musik.
+- Spotify verlangt sein Logo neben Inhalten. Die App nennt die Herkunft bisher nur als Text.
 - Discord: Der Status braucht eine eigene Anwendungs-ID und ein laufendes Discord. Geprüft sind nur Eingabe und Fehlerfall.
 
 **Plattformen**

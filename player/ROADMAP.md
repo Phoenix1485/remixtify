@@ -11,7 +11,7 @@ Das bestehende Projekt Remixify im Wurzelverzeichnis bleibt unverändert. Es pas
 | 0 Analyse | Bauplan, HTML-Studie, 27 Referenzbilder, Spotify-Richtlinie | Entscheidungen in ARCHITECTURE.md |
 | 1 Audiokern | Dekodierung, Resampling, Zeitdehnung, EQ, Limiter, Übergänge, Analyse | Rust-Tests mit bekannten Signalen |
 | 2 Sitzung und Daten | Queue, Shuffle, Wiederholung, SQLite, Scan, Verlauf, Wiederherstellung | Neustart behält Reihenfolge und Pins |
-| 3 Quellen | Local, Demo, Feed, Spotify-Fernsteuerung | Spotify bleibt außerhalb der eigenen Audiokette |
+| 3 Quellen | Local, Demo, Feed, Spotify mit Bibliothek und Wiedergabe | Spotify bleibt außerhalb der eigenen Audiokette |
 | 4 Fenster und Layout | Geometrie bei 1280 × 800, Seitenleiste, Leiste, Navigation | Vergleich mit Referenzbildern |
 | 5 Übergänge | Cover zwischen Leiste, Player, Text und Kino | In jedem Zustand genau ein Cover |
 | 6 Player-Designs | 6 aus der Referenz, 24 eigene | Jede Szene übersetzt und zeichnet |

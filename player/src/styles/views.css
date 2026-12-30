@@ -126,3 +126,17 @@
   .mix { inset: 8px 8px 136px; }
 }
 @media (max-width: 479px) { .hero h1 { font-size: 1.625rem; line-height: 1.875rem; } .quick-tile .sub { display: none; } }
+
+/* Spotify-Inhalte: Cover ohne Beschnitt, Bewegung und Auflage, Rundung 4 und 8 Pixel. */
+.sp-art { display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: #191414; flex: none; color: var(--soft); font-weight: 700; }
+.sp-art[data-large='true'] { border-radius: 8px; font-size: 2.5rem; }
+.sp-art[data-round='true'] { border-radius: 50%; }
+.sp-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sp-art[data-round='true'] img { object-fit: cover; }
+.sp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 24px 18px; }
+.sp-card { position: relative; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 220px; }
+.sp-card > .sp-art { width: 100%; aspect-ratio: 1; }
+.sp-lead .hot { display: none; }
+.track-row:hover .sp-lead .hot, .sp-lead:focus-visible .hot { display: grid; }
+.track-row:hover .sp-lead .rest, .sp-lead:focus-visible .rest { display: none; }
+@media (max-width: 759px) { .sp-tracks { --cols: 32px minmax(0, 1fr) 52px 40px !important; } .sp-tracks .wide { display: none; } }

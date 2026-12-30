@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
+import { openSpotify } from '@/components/SpotifyParts'
 import { Collage, Cover } from '@/components/Cover'
 import { TrackTable } from '@/components/TrackTable'
 import { Chips } from '@/components/ui'
@@ -9,6 +10,7 @@ import { t } from '@/lib/i18n'
 import { playAlbum, playPlaylist } from '@/state/actions'
 import { playlistTracks, rank, score, useLibrary } from '@/state/library'
 import { player } from '@/state/session'
+import { useSpotify } from '@/state/spotify'
 import { useSettings } from '@/state/settings'
 import { useRoute, useRouteState, useUi } from '@/state/ui'
 import { Card, Empty, Section } from './bits'
@@ -16,6 +18,7 @@ import { Card, Empty, Section } from './bits'
 const TONES = Object.values(PRESETS)
 
 export default function Search() {
+  const connected = useSpotify((s) => s.connected)
   const route = useRoute()
   const q = ((route.state.q as string | undefined) ?? '').trim()
   const [filter, setFilter] = useRouteState('filter', 'all')
@@ -98,6 +101,7 @@ export default function Search() {
     )
   }
 
+  const more = connected && <button type="button" className="btn press mb-4" onClick={() => openSpotify('search', { q })}>{t('„{x}“ auf Spotify suchen', { x: q })}</button>
   const none = Object.values(r).every((x) => !x.length)
   const show = (k: string) => filter === 'all' || filter === k
   const best = [
@@ -110,6 +114,7 @@ export default function Search() {
   return (
     <div className="page-swap">
       <div className="pt-3 pb-5"><Chips label={t('Ergebnisse filtern')} value={filter} onChange={(v) => setFilter(v ?? 'all')} options={[{ value: 'all', label: t('Alle') }, { value: 'tracks', label: t('Titel') }, { value: 'artists', label: t('Interpreten') }, { value: 'albums', label: t('Alben') }, { value: 'playlists', label: t('Playlists') }, { value: 'spoken', label: t('Gesprochenes') }]} /></div>
+      {more}
       {none && <Empty title={t('Kein Treffer für „{x}“', { x: q })} text={t('Gesucht wird in deiner Bibliothek: Titel, Interpreten, Alben, Playlists, Podcasts und Hörbücher.')} />}
       {filter === 'all' && best && (
         <div className="grid grid-cols-1 gap-6 min-[1020px]:grid-cols-[minmax(260px,2fr)_3fr]">

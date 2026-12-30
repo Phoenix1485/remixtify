@@ -251,7 +251,7 @@ function Connections() {
     <>
       <div className="sheet">
         <Setting title={t('Demostücke')} text={t('Vierzehn auf diesem Gerät erzeugte Stücke mit eigenen Texten und Covern.')}><Switch label={t('Demostücke')} checked={demo} onChange={(v) => void api.demo(v).catch(fail)} /></Setting>
-        <Setting title="Spotify" text={t('Steuert eine vorhandene Spotify-Sitzung fern. Eigene Effekte und Texte gelten dort nicht.')}><button type="button" className="btn btn-small press" onClick={() => go('spotify')}>{t('Öffnen')}</button></Setting>
+        <Setting title="Spotify" text={t('Anmelden und die eigene Spotify-Bibliothek in Remixtify hören. Premium nötig.')}><button type="button" className="btn btn-small press" onClick={() => go('spotify')}>{t('Öffnen')}</button></Setting>
       </div>
       <div className="sheet">
         <Setting title={t('Discord-Status')} text={state.error ?? (state.connected ? t('Verbunden. Zeigt Titel, Interpret und Restzeit, solange Musik läuft.') : t('Zeigt den laufenden Titel in deinem Discord-Profil. Standardmäßig aus.'))}><Switch label={t('Discord-Status')} checked={s.discord} onChange={(v) => void discord(v)} /></Setting>
@@ -303,12 +303,12 @@ function About() {
   const caps = [['localPlayback', 'Eigene Wiedergabe'], ['audioEffects', 'Equalizer und Effekte'], ['mixing', 'Übergänge'], ['lyrics', 'Songtexte'], ['syncedVisuals', 'Bilder im Takt'], ['statistics', 'Verlauf und Rückblick']] as const
   return (
     <>
-      <div className="sheet"><Setting title="Remixtify" text={t('Lokaler Musikplayer. Kein Konto, keine Telemetrie.')}><span className="tnum">{version}</span></Setting><Updates /></div>
+      <div className="sheet"><Setting title="Remixtify" text={t('Player für lokale Musik und Spotify. Keine Telemetrie.')}><span className="tnum">{version}</span></Setting><Updates /></div>
       <div className="sheet overflow-x-auto !py-4">
         <h3 className="h2 mb-2">{t('Musikquellen und ihre Funktionen')}</h3>
         <table className="w-full text-left"><thead><tr className="text-[0.75rem] text-faint"><th className="py-2 font-semibold">{t('Funktion')}</th>{providers.map((p) => <th key={p.id} className="px-2 font-semibold">{t(names[p.id] ?? p.id)}</th>)}</tr></thead>
           <tbody>{caps.map(([k, label]) => <tr key={k} className="border-t border-white/10"><td className="py-2.5">{t(label)}</td>{providers.map((p) => <td key={p.id} className={p.capabilities[k] ? 'px-2 font-semibold text-action' : 'px-2 text-faint'}>{p.capabilities[k] ? t('Ja') : t('Nein')}</td>)}</tr>)}</tbody></table>
-        <p className="sub mt-3">{t('Bei Spotify steuert Remixtify nur ein fremdes Gerät. Die Einschränkungen folgen der Spotify Developer Policy.')}</p>
+        <p className="sub mt-3">{t('Spotify spielt über den offiziellen Player von Spotify. Die Einschränkungen folgen der Spotify Developer Policy.')}</p>
       </div>
       <p className="sub px-1">{t('Remixtify ist unabhängig und steht in keiner Verbindung zu Spotify oder OverGlow.')}</p>
     </>

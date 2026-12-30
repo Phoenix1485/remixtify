@@ -1,6 +1,8 @@
 # Remixtify V2
 
-Lokaler Musikplayer für Windows 11: eigener Audiokern in Rust, Liquid-Glass-Oberfläche in React, 30 Player-Designs, 14 Kinomodi. Kein Konto, keine Telemetrie. Spotify lässt sich über die offizielle Web API fernsteuern, ist aber nicht nötig.
+Musikplayer für Spotify und lokale Musik unter Windows 11: eigener Audiokern in Rust, Liquid-Glass-Oberfläche in React, 30 Player-Designs, 14 Kinomodi. Keine Telemetrie.
+
+Mit Spotify Premium meldest du dich in der App an und hörst deine Playlists, Alben und Lieblingssongs direkt darin. Die App führt durch die einmalige Einrichtung.
 
 > Inoffizielles Projekt, nicht mit Spotify verbunden.
 

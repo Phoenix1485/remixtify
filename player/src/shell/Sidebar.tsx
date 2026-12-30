@@ -1,10 +1,11 @@
-import { ArrowDownAZ, AudioLines, BookOpen, Clock, Folder, Heart as HeartIcon, LibraryBig, Palette, Pin as PinIcon, Plus, Podcast, Search, Settings2, X } from 'lucide-react'
+import { ArrowDownAZ, AudioLines, BookOpen, Clock, Folder, Heart as HeartIcon, LibraryBig, Palette, Pin as PinIcon, Plus, Podcast, Radio, Search, Settings2, X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Collage, Cover, LikedCover } from '@/components/Cover'
+import { Art, linkItem } from '@/components/SpotifyParts'
 import { Mark } from '@/components/glyphs'
 import { Levels } from '@/components/Transport'
 import { VirtualRows } from '@/components/VirtualRows'
-import { Chips, Hint, IconButton, Menu } from '@/components/ui'
+import { Chips, Hint, Segment, IconButton, Menu } from '@/components/ui'
 import { count } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { clamp } from '@/lib/motion'
@@ -13,6 +14,7 @@ import { playlistTracks, score, useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
 import { player, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
+import { spotify, useSpotify } from '@/state/spotify'
 import { useRoute, useUi, type View } from '@/state/ui'
 import type { MenuItems } from '@/components/ui'
 import { pickFolder } from './import'
@@ -39,6 +41,23 @@ export function useLibraryEntries(): Entry[] {
   }, [playlists, albums, artists, books, feeds, byId, liked, episodes])
 }
 
+/** Spotify liefert Playlists und Alben schon in der Reihenfolge des Nutzers, das Alter folgt daraus. */
+function useSpotifyEntries(): Entry[] {
+  const { playlists, albums, artists, likedTotal } = useSpotify()
+  return useMemo(() => {
+    const art = (images: Parameters<typeof Art>[0]['images'], name: string, round?: boolean) => <Art images={images} name={name} round={round} size={64} className="h-full w-full" />
+    const base = { cover: null, view: 'spotify' as const }
+    const out: Entry[] = [{ ...base, kind: 'liked', id: 'liked', title: t('Lieblingssongs'), sub: count(likedTotal, 'Titel', 'Titel'), art: art(null, '♥'), at: Infinity, play: () => useUi.getState().go('spotify', 'liked') }]
+    let at = 0
+    const add = (kind: Filter, x: { id: string; uri: string; name: string; images?: Parameters<typeof Art>[0]['images'] }, sub: string) =>
+      out.push({ ...base, kind, id: `${kind}:${x.id}`, title: x.name, sub, art: art(x.images, x.name, kind === 'artist'), at: at--, menu: () => [linkItem(x.uri)], play: () => void spotify.play({ context: x.uri }) })
+    for (const p of playlists) add('playlist', p, [t('Playlist'), p.owner?.display_name].filter(Boolean).join(', '))
+    for (const a of albums) add('album', a, `${a.album_type === 'single' ? t('Single') : t('Album')}, ${a.artists[0]?.name ?? ''}`)
+    for (const a of artists) add('artist', a, t('Interpret'))
+    return out
+  }, [playlists, albums, artists, likedTotal])
+}
+
 export function sortEntries<T extends { title: string; sub: string; at: number; kind: string; id: string }>(list: T[], sort: string, pins: { kind: string; id: string }[]) {
   const cmp = sort === 'name' ? (a: T, b: T) => a.title.localeCompare(b.title, 'de') : sort === 'artist' ? (a: T, b: T) => a.sub.localeCompare(b.sub, 'de') : (a: T, b: T) => b.at - a.at
   const order = (e: T) => {
@@ -51,10 +70,12 @@ export function sortEntries<T extends { title: string; sub: string; at: number; 
   })
 }
 
-function NavRow({ view, icon, label, collapsed, onClick, tint }: { view: View; icon: ReactNode; label: string; collapsed: boolean; onClick?: () => void; tint?: string }) {
-  const active = useRoute().view === view
+function NavRow({ view, id, icon, label, collapsed, tint }: { view: View; id?: string; icon: ReactNode; label: string; collapsed: boolean; tint?: string }) {
+  const route = useRoute()
+  // „Spotify“ und die Spotify-Lieblingssongs teilen sich eine Ansicht.
+  const active = route.view === view && (view !== 'spotify' || (route.id === 'liked') === (id === 'liked'))
   const row = (
-    <button type="button" className="nav-row press" aria-current={active ? 'page' : undefined} aria-label={collapsed ? label : undefined} onClick={onClick ?? (() => useUi.getState().go(view))}>
+    <button type="button" className="nav-row press" aria-current={active ? 'page' : undefined} aria-label={collapsed ? label : undefined} onClick={() => useUi.getState().go(view, id)}>
       <span style={{ color: tint }} className="grid shrink-0 place-items-center">{icon}</span>
       {!collapsed && <span className="clip">{label}</span>}
     </button>
@@ -63,7 +84,12 @@ function NavRow({ view, icon, label, collapsed, onClick, tint }: { view: View; i
 }
 
 export function Sidebar({ collapsed }: { collapsed: boolean }) {
-  const entries = useLibraryEntries()
+  const own = useLibraryEntries()
+  const foreign = useSpotifyEntries()
+  const connected = useSpotify((s) => s.connected)
+  const source = useSettings((s) => s.librarySource)
+  const remote = connected && source === 'spotify'
+  const entries = remote ? foreign : own
   const pins = useLibrary((s) => s.pins)
   const sort = useSettings((s) => s.librarySort)
   const set = useSettings((s) => s.set)
@@ -72,15 +98,18 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
   const [query, setQuery] = useState<string | null>(null)
   const route = useRoute()
   const context = useSession((s) => s.context)
-  const playing = useSession((s) => s.playing)
+  const localPlaying = useSession((s) => s.playing)
+  const nowContext = useSpotify((s) => (s.active ? s.now?.context : null))
+  const nowPlaying = useSpotify((s) => !!s.now?.playing)
+  const playing = remote ? nowPlaying : localPlaying
   const aside = useRef<HTMLElement>(null)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const { go } = useUi.getState()
 
   const list = useMemo(() => {
     const hit = entries.filter((e) => (!filter || e.kind === filter) && (!query || score(query, e.title, e.sub)))
-    return sortEntries(filter || query ? hit : hit.filter((e) => e.kind !== 'liked'), sort, pins)
-  }, [entries, filter, query, sort, pins])
+    return sortEntries(filter || query ? hit : hit.filter((e) => remote || e.kind !== 'liked'), sort, pins)
+  }, [entries, filter, query, sort, pins, remote])
 
   const resize = (to: number) => set({ sidebarWidth: clamp(Math.round(to), 232, 360) })
 
@@ -92,9 +121,10 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
       </div>
       <nav className="flex flex-col pt-1" aria-label={t('Hauptnavigation')}>
         <NavRow view="search" icon={<Search {...I} />} label={t('Suchen')} collapsed={collapsed} />
-        <NavRow view="liked" icon={<HeartIcon {...I} fill="var(--heart)" stroke="var(--heart)" />} label={t('Lieblingssongs')} collapsed={collapsed} />
+        <NavRow view={remote ? 'spotify' : 'liked'} id={remote ? 'liked' : undefined} icon={<HeartIcon {...I} fill="var(--heart)" stroke="var(--heart)" />} label={t('Lieblingssongs')} collapsed={collapsed} />
         <NavRow view="history" icon={<Clock {...I} />} label={t('Verlauf')} collapsed={collapsed} />
         <NavRow view="local" icon={<Folder {...I} />} label={t('Lokale Dateien')} collapsed={collapsed} />
+        <NavRow view="spotify" icon={<Radio {...I} />} label="Spotify" collapsed={collapsed} />
         <NavRow view="themes" icon={<Palette {...I} />} label={t('Designs')} collapsed={collapsed} />
       </nav>
       <div className="mx-4 my-2.5 h-px bg-line" />
@@ -115,21 +145,24 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           </>
         )}
       </div>
+      {!collapsed && connected && (
+        <div className="mx-3 mt-2"><Segment label={t('Quelle der Bibliothek')} value={source} onChange={(librarySource) => { set({ librarySource }); setFilter(null) }} options={[{ value: 'local', label: t('Lokal') }, { value: 'spotify', label: 'Spotify' }]} /></div>
+      )}
       {!collapsed && query !== null && (
         <div className="searchbar mx-3 mt-1 !h-9 !flex-none"><Search size={15} aria-hidden /><input autoFocus aria-label={t('Bibliothek durchsuchen')} placeholder={t('In der Bibliothek suchen')} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setQuery(null))} /></div>
       )}
       {!collapsed && (
         <div className="mx-3 mt-2.5 mb-2 [mask-image:linear-gradient(90deg,#000_86%,transparent)]">
-          <Chips label={t('Bibliothek filtern')} value={filter} onChange={setFilter} clearable options={[{ value: 'playlist', label: t('Playlists') }, { value: 'album', label: t('Alben') }, { value: 'artist', label: t('Interpreten') }, { value: 'podcast', label: t('Podcasts') }, { value: 'book', label: t('Hörbücher') }]} />
+          <Chips label={t('Bibliothek filtern')} value={filter} onChange={setFilter} clearable options={[{ value: 'playlist', label: t('Playlists') }, { value: 'album', label: t('Alben') }, { value: 'artist', label: t('Interpreten') }, ...(remote ? [] : [{ value: 'podcast' as const, label: t('Podcasts') }, { value: 'book' as const, label: t('Hörbücher') }])]} />
         </div>
       )}
       <div ref={setBox} className="min-h-0 flex-1 overflow-y-auto pb-3 [scrollbar-width:none] [mask-image:linear-gradient(#000_calc(100%-28px),transparent)]">
         <VirtualRows count={list.length} height={collapsed ? 52 : 44} scroller={box} keyOf={(i) => `${list[i]!.kind}:${list[i]!.id}`} render={(i) => {
           const e = list[i]!
-          const active = route.view === e.view && (route.id === e.id || e.kind === 'liked')
-          const running = context?.id === e.id && context.kind === e.kind
+          const active = route.view === e.view && (route.id === e.id || (e.kind === 'liked' && !remote))
+          const running = remote ? !!nowContext && e.id.split(':')[1] === nowContext.split(':').pop() : context?.id === e.id && context.kind === e.kind
           const row = (
-            <button type="button" className="lib-row" data-active={active} aria-label={collapsed ? e.title : undefined} onClick={() => go(e.view, e.kind === 'liked' ? undefined : e.id)} onDoubleClick={e.play} onContextMenu={(ev) => (e.menu ? openMenu(ev, e.menu()) : ev.preventDefault())}>
+            <button type="button" className="lib-row" data-active={active} aria-label={collapsed ? e.title : undefined} onClick={() => go(e.view, e.kind === 'liked' && !remote ? undefined : e.id)} onDoubleClick={e.play} onContextMenu={(ev) => (e.menu ? openMenu(ev, e.menu()) : ev.preventDefault())}>
               <span className={collapsed ? 'h-11 w-11' : 'h-9 w-9'}>{e.art}</span>
               {!collapsed && (
                 <>

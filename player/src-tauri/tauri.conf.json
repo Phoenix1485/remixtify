@@ -17,7 +17,7 @@
       "dangerousDisableAssetCspModification": [
         "style-src"
       ],
-      "csp": "default-src 'self'; img-src 'self' cover: http://cover.localhost data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost cover: http://cover.localhost; script-src 'self'"
+      "csp": "default-src 'self'; img-src 'self' cover: http://cover.localhost data: blob: https://*.scdn.co https://*.spotifycdn.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost cover: http://cover.localhost; script-src 'self' https://sdk.scdn.co; frame-src https://sdk.scdn.co"
     }
   },
   "bundle": {

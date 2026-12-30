@@ -54,4 +54,5 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 |---|---|
 | `REMIXTIFY_DATA` | anderes Datenverzeichnis |
 | `REMIXTIFY_AUDIO=null` | stumme Senke statt Audiogerät |
+| `REMIXTIFY_SPOTIFY` | Adresse eines nachgestellten Spotify-Servers, gilt nur zusammen mit `REMIXTIFY_TEST` |
 | `REMIXTIFY_TEST` | Fenster außerhalb des Bildschirms, ohne Fokus und Taskleiste |

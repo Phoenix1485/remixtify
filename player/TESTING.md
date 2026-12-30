@@ -9,9 +9,9 @@
 | Ende zu Ende | `npm run test:e2e` | die gebaute App über das DevTools-Protokoll |
 | Messung | `npm run bench` | siehe PERFORMANCE.md |
 
-Stand 30. Dezember 2026: 69 Rust-, 42 Frontend- und 59 End-to-End-Tests bestanden.
+Stand 30. Dezember 2026: 73 Rust-, 42 Frontend- und 68 End-to-End-Tests bestanden.
 
-Einzelne E2E-Gruppen: `npm run test:e2e -- text system`. Gruppen: `uebergaenge`, `text`, `bibliothek`, `dateien`, `ansichten`, `system`. `dateien` erzeugt seine Audiodateien mit ffmpeg.
+Einzelne E2E-Gruppen: `npm run test:e2e -- text system`. Gruppen: `uebergaenge`, `text`, `bibliothek`, `dateien`, `ansichten`, `spotify`, `system`. `dateien` erzeugt seine Audiodateien mit ffmpeg.
 
 Testläufe öffnen das Fenster bei −20000 Pixeln, ohne Fokus und Taskleiste, mit stummer Senke und eigenem Datenordner. Liegt das Fenster doch auf einem Bildschirm, bricht der Lauf ab.
 
@@ -36,6 +36,8 @@ Testläufe öffnen das Fenster bei −20000 Pixeln, ohne Fokus und Taskleiste, m
 - Limiter: Spitzen mit vierfachem Pegel bleiben unter der Grenze
 
 ## Von Hand
+
+`node tests/e2e/spotify-sdk.mjs` lädt das echte Web Playback SDK und erwartet, dass Spotify den erfundenen Zugang ablehnt.
 
 `node tests/e2e/update.mjs` fragt den echten Update-Kanal ab, lädt eine neuere Version und prüft den Knopf. Es installiert nichts.
 

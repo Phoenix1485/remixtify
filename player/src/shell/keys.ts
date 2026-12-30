@@ -1,6 +1,6 @@
 import { clamp } from '@/lib/motion'
 import { useLibrary } from '@/state/library'
-import { player, useSession } from '@/state/session'
+import { external, player, useSession } from '@/state/session'
 import { closeTop, useUi } from '@/state/ui'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
@@ -50,7 +50,8 @@ export function handleKey(e: KeyboardEvent) {
   }
   if (mod) {
     const s = useSession.getState()
-    const run = { arrowright: player.next, arrowleft: player.previous, arrowup: () => player.volume(clamp(s.volume + 0.05)), arrowdown: () => player.volume(clamp(s.volume - 0.05)) }[k]
+    const p = external.current ?? player
+    const run = { arrowright: p.next, arrowleft: p.previous, arrowup: () => player.volume(clamp(s.volume + 0.05)), arrowdown: () => player.volume(clamp(s.volume - 0.05)) }[k]
     if (run) {
       e.preventDefault()
       run()
@@ -58,12 +59,14 @@ export function handleKey(e: KeyboardEvent) {
     return
   }
   if (e.altKey || (layer && !document.querySelector('.mix'))) return
-  const track = useSession.getState().trackId
+  // Spielt Spotify, gelten Tasten der Leiste. Text und Kino gehören zur lokalen Musik.
+  const p = external.current ?? player
+  const track = external.current ? null : useSession.getState().trackId
   if (e.key === ' ') {
     // Auf fokussierten Tasten löst die Leertaste die Taste aus, nicht die Wiedergabe.
     if ((e.target as HTMLElement).closest?.('button, [role="slider"], a')) return
     e.preventDefault()
-    if (!e.repeat) player.toggle()
+    if (!e.repeat) p.toggle()
     return
   }
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && ui.stage !== 'none') {
@@ -78,9 +81,9 @@ export function handleKey(e: KeyboardEvent) {
     q: () => ui.setPanel(ui.panel === 'queue' ? null : 'queue'),
     f: () => track && ui.setStage(ui.stage === 'cinema' ? ui.beforeCinema : 'cinema'),
     m: player.mute,
-    s: player.shuffle,
-    r: player.repeat,
-    h: () => track && void useLibrary.getState().toggleLike(track),
+    s: p.shuffle,
+    r: p.repeat,
+    h: () => external.current ? void external.current.like() : track && void useLibrary.getState().toggleLike(track),
   }
   if (act[k]) {
     e.preventDefault()

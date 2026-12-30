@@ -58,14 +58,18 @@ Jede Quelle meldet ihre Fähigkeiten (`providers/mod.rs`). Die Übersicht steht 
 
 | | Lokal | Demo | Feed | Spotify |
 |---|---|---|---|---|
-| Eigene Wiedergabe | ja | ja | ja, nach dem Laden | nein, nur Fernsteuerung |
+| Eigene Wiedergabe | ja | ja | ja, nach dem Laden | ja, über das Web Playback SDK |
 | Equalizer, Effekte | ja | ja | ja | nein |
 | Übergänge, Mischen | ja | ja | nein | nein |
 | Songtexte, Bilder im Takt | ja | ja | nein | nein |
 | Verlauf, Rückblick | ja | ja | Position | nein |
 
-Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/policy), Fassung mit Gültigkeit ab 7. Januar 2027: III.5 Songtexte und andere Dienste, III.6 Synchronisation mit Bildern, III.7 Mischen und Überblenden, III.11 Nachbau der Kernoberfläche ohne schriftliche Zustimmung, III.13 Auswertung, VI.2 Namensgebung. Deshalb steuert Remixtify ausschließlich ein vorhandenes Spotify-Gerät, zeigt dessen Titel nüchtern an und führt sie nie in Bibliothek, Statistik, Player-Designs oder Kino.
+Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/policy), Fassung mit Gültigkeit ab 7. Januar 2027: III.5 Songtexte und andere Dienste, III.6 Synchronisation mit Bildern, III.7 Mischen und Überblenden, III.11 Nachbau der Kernoberfläche ohne schriftliche Zustimmung, III.13 Auswertung, VI.2 Namensgebung. Deshalb laufen Spotify-Titel nie durch die eigene Engine, bekommen keine Songtexte, kein Kino und keine Übergänge und erscheinen nicht in Verlauf oder Rückblick. Cover bleiben unbeschnitten, unbewegt und ohne Auflage.
+
+**Wiedergabe.** `state/spotify.ts` lädt `sdk.scdn.co/spotify-player.js` erst nach der Anmeldung und nur im Hauptfenster. Die App meldet sich damit als Spotify-Gerät „Remixtify“ an, gestartet wird über die Web API. Solange Spotify spielt, ersetzt `SpotifyBar` die lokale Leiste, und `external` leitet die Tastenkürzel um. Es spielt immer nur eine Quelle: Startet lokale Musik, pausiert Spotify, und umgekehrt.
+
+**Bibliothek.** Playlists, Alben, Interpreten und Lieblingssongs liegen nur im Arbeitsspeicher und verschwinden beim Abmelden. Das Backend lässt nur eine feste Liste von Lesepfaden zu und erneuert den Zugang nie doppelt.
 
 Anmeldung: Authorization Code mit PKCE im Systembrowser, Rückleitung auf `127.0.0.1` mit zufälligem Port, Prüfung von `state`. Das Refresh-Token liegt im Anmeldeinformationsspeicher des Betriebssystems, das Access-Token nur im Speicher.
 
-**Vor einer Veröffentlichung klären:** Wer die App mit Spotify-Anbindung weitergibt, braucht nach III.11 vermutlich eine schriftliche Zustimmung, weil die Oberfläche einem Musikclient entspricht. Ohne Spotify-Anbindung stellt sich die Frage nicht.
+**Vor einer Veröffentlichung klären:** Wer die App mit Spotify-Anbindung weitergibt, braucht nach III.11 vermutlich eine schriftliche Zustimmung, weil die Oberfläche einem Musikclient entspricht. Für den eigenen Gebrauch gilt der Personal-Zugang: der Inhaber der Client-ID und bis zu fünf eingetragene Konten. Ohne Spotify-Anbindung stellt sich die Frage nicht.

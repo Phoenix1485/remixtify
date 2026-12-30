@@ -1,6 +1,6 @@
 # Remixtify
 
-Lokaler Musikplayer für Windows 11 mit eigenem Audiokern in Rust und einer Liquid-Glass-Oberfläche. Kein Konto, keine Telemetrie, alle Daten bleiben auf dem Gerät.
+Musikplayer für lokale Musik und Spotify unter Windows 11 mit eigenem Audiokern in Rust und einer Liquid-Glass-Oberfläche. Keine Telemetrie. Für lokale Musik braucht es kein Konto.
 
 Das Projekt setzt den Bauplan `Spotify-Redesign.md` um. Der frühere Spotify-Patcher (V1) liegt im Branch `v1`.
 
@@ -43,7 +43,9 @@ npm run bench        # misst Start, Speicher, CPU, GPU und Bildzeiten
 
 **Darstellung** · 30 Player-Designs, 14 Kinomodi, wortgenaue Texte mit 32 Kombinationen, Farben aus dem Cover, Design-Editor, Themes als JSON, Modi Liquid Glass, Classic, OLED Schwarz und Performance, Deutsch und Englisch.
 
-**Verbindungen** · Spotify-Fernsteuerung über die offizielle Web API (eigene Client-ID, Premium), Discord-Status (eigene Anwendungs-ID). Beides ist aus, bis du es einrichtest.
+**Spotify** · Anmelden und die eigenen Playlists, Alben, Interpreten und Lieblingssongs direkt in der App hören, dazu Suche im Katalog, Herz, Warteschlange und Gerätewechsel. Nötig sind Premium und eine eigene Client-ID, die App führt durch die Einrichtung.
+
+**Discord** · Status mit eigener Anwendungs-ID. Aus, bis du ihn einrichtest.
 
 ## Dokumentation
 

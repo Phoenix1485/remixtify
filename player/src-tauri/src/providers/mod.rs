@@ -62,7 +62,7 @@ impl Provider for Spotify {
     /// Bildern, kein Mischen und keine Auswertung von Spotify-Inhalten.
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            local_playback: false,
+            local_playback: true,
             audio_effects: false,
             mixing: false,
             lyrics: false,

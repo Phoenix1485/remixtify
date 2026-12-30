@@ -529,6 +529,12 @@ pub fn configure_discord(app: S, app_id: Option<String>) -> R<()> {
 pub fn spotify_connect(h: AppHandle, app: S, client_id: String) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
     app.spotify.connect(&client_id, |url| {
+        // Im Test antwortet der Gegenserver selbst, es öffnet sich kein Browser.
+        if crate::windows::testing() {
+            let url = url.to_string();
+            std::thread::spawn(move || crate::providers::feeds::agent().get(url).call().map(drop));
+            return;
+        }
         let _ = h.opener().open_url(url, None::<&str>);
     })
 }
@@ -539,15 +545,13 @@ pub fn spotify_disconnect(app: S) -> R<()> {
 }
 
 #[tauri::command(async)]
-pub fn spotify_query(app: S, what: String, q: Option<String>) -> R<Value> {
-    match what.as_str() {
-        "state" => app.spotify.state(),
-        "devices" => app.spotify.devices(),
-        "playlists" => app.spotify.playlists(),
-        "search" => app.spotify.search(q.as_deref().unwrap_or("")),
-        _ => return Err("Unbekannte Anfrage".into()),
-    }
-    .map_err(|e| e.to_string())
+pub fn spotify_get(app: S, path: String) -> R<Value> {
+    app.spotify.get(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn spotify_token(app: S) -> R<String> {
+    app.spotify.access_token().map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]

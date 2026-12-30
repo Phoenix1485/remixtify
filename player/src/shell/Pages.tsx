@@ -35,7 +35,7 @@ function render(r: Route): ReactNode {
     case 'book': return <BookView id={id} />
     case 'profile': return <Profile />
     case 'settings': return <Settings />
-    case 'spotify': return <SpotifyView />
+    case 'spotify': return <SpotifyView id={id} />
   }
 }
 

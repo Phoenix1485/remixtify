@@ -57,6 +57,7 @@ export interface Settings {
   spotifyId: string
   lastRoute: string
   libraryView: 'list' | 'grid'
+  librarySource: 'local' | 'spotify'
   librarySort: 'recent' | 'name' | 'artist'
 }
 
@@ -106,6 +107,7 @@ export const DEFAULTS: Settings = {
   spotifyId: '',
   lastRoute: 'home',
   libraryView: 'list',
+  librarySource: 'local',
   librarySort: 'recent',
 }
 
@@ -131,6 +133,7 @@ const CHOICES: Partial<Record<keyof Settings, readonly unknown[]>> = {
   performance: ['off', 'on', 'auto'],
   bandMode: ['basic', 'pro'],
   libraryView: ['list', 'grid'],
+  librarySource: ['local', 'spotify'],
   librarySort: ['recent', 'name', 'artist'],
 }
 

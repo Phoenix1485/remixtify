@@ -164,7 +164,7 @@ pub fn run() {
                 db: db.clone(),
                 player: player.clone(),
                 covers: covers.clone(),
-                spotify: spotify::Client::new(Default::default(), Box::new(spotify::Keyring)),
+                spotify: spotify::client(windows::testing()),
                 discord: Discord::new(move |r| {
                     let _ = hd.emit("discord", json!({ "connected": r.is_ok(), "error": r.err() }));
                 }),
@@ -204,7 +204,7 @@ pub fn run() {
             commands::preview_position, commands::palette, commands::save_settings, commands::write_file, commands::read_file,
             commands::storage, commands::clear_cache, commands::usage, commands::mini_player, commands::ready,
             commands::set_efficiency, commands::configure_discord, commands::spotify_connect, commands::spotify_disconnect,
-            commands::spotify_query, commands::spotify_control, commands::open_link, commands::reveal_file,
+            commands::spotify_get, commands::spotify_token, commands::spotify_control, commands::open_link, commands::reveal_file,
             commands::update_phase, commands::check_update, commands::install_update,
         ])
         .run(tauri::generate_context!())
