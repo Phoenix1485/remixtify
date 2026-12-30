@@ -37,6 +37,7 @@ export interface Settings {
   lyricsSize: number
   lyricsIntensity: number
   lyricsTranslation: boolean
+  onlineLyrics: boolean
   reducedMotion: 'system' | 'on' | 'off'
   highContrast: boolean
   reduceTransparency: boolean
@@ -87,6 +88,7 @@ export const DEFAULTS: Settings = {
   lyricsSize: 1,
   lyricsIntensity: 1,
   lyricsTranslation: true,
+  onlineLyrics: true,
   reducedMotion: 'system',
   highContrast: false,
   reduceTransparency: false,
@@ -202,17 +204,14 @@ interface Store extends Settings {
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
-let lastWritten = ''
 
 export const plain = (s: Settings): Settings => Object.fromEntries((Object.keys(DEFAULTS) as (keyof Settings)[]).map((k) => [k, s[k]])) as unknown as Settings
 
 function persist() {
   clearTimeout(timer)
   timer = setTimeout(() => {
-    const data = plain(useSettings.getState())
-    lastWritten = JSON.stringify(data)
-    api.saveSettings(data).catch((e) => console.error('Einstellungen nicht gespeichert:', message(e)))
-  }, 250)
+    api.saveSettings(plain(useSettings.getState())).catch((e) => console.error('Einstellungen nicht gespeichert:', message(e)))
+  }, 80)
 }
 
 export const useSettings = create<Store>()((set, get) => ({
@@ -223,7 +222,6 @@ export const useSettings = create<Store>()((set, get) => ({
     persist()
   },
   receive: (raw) => {
-    if (JSON.stringify(raw) === lastWritten) return
     const s = sanitize(raw)
     setLang(s.language)
     set(s)

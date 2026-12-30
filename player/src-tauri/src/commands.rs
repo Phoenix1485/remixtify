@@ -290,7 +290,7 @@ pub fn demo(h: AppHandle, app: S, on: bool) -> R<()> {
     } else {
         let ids: Vec<i64> = app.db.library()?.tracks.iter().filter(|t| t.source == "demo").map(|t| t.id).collect();
         app.player.forget(&ids);
-        app.db.delete_source("demo")?;
+        demo::remove(&app.db)?;
     }
     changed(&h);
     Ok(())
@@ -370,6 +370,8 @@ pub fn plays(app: S, from: i64, to: i64) -> R<Vec<Play>> {
 #[tauri::command(async)]
 pub fn clear_plays(h: AppHandle, app: S) -> R<()> {
     app.db.clear_plays()?;
+    // Spotify liefert die letzten 50 Titel weiter, Gelöschtes darf damit nicht zurückkommen.
+    app.db.put("plays_cleared", &now_ms().to_string())?;
     let _ = h.emit("history", json!({}));
     Ok(())
 }
@@ -436,9 +438,10 @@ pub fn palette(app: S, cover: String) -> R<Option<Palette>> {
 }
 
 #[tauri::command(async)]
-pub fn save_settings(h: AppHandle, app: S, settings: Value) -> R<()> {
+pub fn save_settings(w: tauri::WebviewWindow, app: S, settings: Value) -> R<()> {
     app.db.put("settings", &settings.to_string())?;
-    let _ = h.emit("settings", settings);
+    // Der Absender steht dabei, damit sein eigener, inzwischen veralteter Stand nichts überschreibt.
+    let _ = w.emit("settings", json!({ "from": w.label(), "settings": settings }));
     Ok(())
 }
 
@@ -516,7 +519,10 @@ pub fn set_efficiency(app: S, on: bool) {
 
 #[tauri::command(async)]
 pub fn configure_discord(app: S, app_id: Option<String>) -> R<()> {
-    let id = app_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let id = app_id.map(|s| s.trim().to_string());
+    if id.as_ref().is_some_and(String::is_empty) {
+        return Err("Trage zuerst die Anwendungs-ID von Discord ein.".into());
+    }
     if id.as_ref().is_some_and(|i| i.len() < 17 || !i.chars().all(|c| c.is_ascii_digit())) {
         return Err("Die Anwendungs-ID von Discord besteht aus 17 bis 20 Ziffern.".into());
     }
@@ -539,8 +545,48 @@ pub fn spotify_connect(h: AppHandle, app: S, client_id: String) -> R<()> {
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignNow {
+    title: String,
+    artist: String,
+    album: String,
+    position_ms: f64,
+    duration_ms: f64,
+    playing: bool,
+}
+
+/// Titel einer fremden Quelle für den Discord-Status, `null` gibt ihn an die lokale Musik zurück.
+#[tauri::command(async)]
+pub fn foreign_status(app: S, now: Option<ForeignNow>) {
+    *app.foreign.lock().unwrap() = now.map(|n| {
+        n.playing.then(|| {
+            let start = now_ms() / 1000 - (n.position_ms / 1000.0) as i64;
+            crate::discord::Status { title: n.title, artist: n.artist, album: n.album, start: Some(start), end: Some(start + (n.duration_ms / 1000.0) as i64) }
+        })
+    });
+    app.push_discord();
+}
+
+/// Übernimmt Wiedergaben aus dem Verlauf von Spotify, sofern der Hörverlauf geführt werden darf.
+#[tauri::command(async)]
+pub fn add_spotify_plays(app: S, plays: Vec<SpotifyPlay>) -> R<usize> {
+    if app.db.get("statistics")?.as_deref() == Some("off") {
+        return Ok(0);
+    }
+    let cleared: i64 = app.db.get("plays_cleared")?.and_then(|s| s.parse().ok()).unwrap_or(0);
+    let fresh: Vec<SpotifyPlay> = plays.into_iter().filter(|p| p.played_at > cleared).collect();
+    app.db.add_spotify_plays(&fresh)
+}
+
+#[tauri::command(async)]
+pub fn spotify_plays(app: S, from: i64, to: i64) -> R<Vec<SpotifyPlay>> {
+    app.db.spotify_plays(from, to)
+}
+
 #[tauri::command(async)]
 pub fn spotify_disconnect(app: S) -> R<()> {
+    app.db.clear_spotify_plays()?;
     app.spotify.disconnect()
 }
 
@@ -552,6 +598,45 @@ pub fn spotify_get(app: S, path: String) -> R<Value> {
 #[tauri::command(async)]
 pub fn spotify_token(app: S) -> R<String> {
     app.spotify.access_token().map_err(|e| e.to_string())
+}
+
+/// Legt ein Spotify-Cover in den Arbeitsspeicher, damit Farben und Szenen damit arbeiten wie mit eigenen.
+#[tauri::command(async)]
+pub fn spotify_cover(app: S, url: String) -> R<Option<String>> {
+    if let Some(id) = app.covers.guest_id(&url) {
+        return Ok(Some(id));
+    }
+    let data = app.spotify.image(&url).map_err(|e| e.to_string())?;
+    Ok(app.covers.add_guest(&url, data))
+}
+
+#[derive(serde::Deserialize)]
+pub struct LyricsQuery {
+    uri: String,
+    artist: String,
+    title: String,
+    album: String,
+    seconds: f64,
+    online: bool,
+}
+
+/// Eigener Text geht vor, danach fragt die App LRCLIB, sofern das eingeschaltet ist.
+#[tauri::command(async)]
+pub fn find_lyrics(app: S, q: LyricsQuery) -> R<Option<Lyrics>> {
+    if let Some(text) = app.db.get(&format!("own:{}", q.uri))?.filter(|t| !t.is_empty()) {
+        return Ok(Some(lyrics::parse(&text, "Eigener Text")));
+    }
+    if !q.online {
+        return Ok(None);
+    }
+    crate::online::find(&app.db, &crate::online::Wanted { artist: &q.artist, title: &q.title, album: &q.album, seconds: q.seconds })
+}
+
+#[tauri::command(async)]
+pub fn set_own_lyrics(h: AppHandle, app: S, id: i64, uri: String, text: Option<String>) -> R<()> {
+    app.db.put(&format!("own:{uri}"), text.as_deref().unwrap_or(""))?;
+    let _ = h.emit("lyrics", json!({ "id": id }));
+    Ok(())
 }
 
 #[tauri::command(async)]

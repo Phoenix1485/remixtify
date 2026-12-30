@@ -30,7 +30,7 @@ export function LyricsView({ track, shown }: { track: Track; shown: boolean }) {
     <div className="grid h-full place-items-center p-8">
       <div className="max-w-sm text-center">
         <p className="h2">{state.status === 'none' ? t('Kein Text zu diesem Titel') : t('Der Text ließ sich nicht laden')}</p>
-        <p className="mt-2 text-soft">{track.source === 'demo' ? t('Dieses Demostück ist instrumental.') : t('Lege eine LRC-Datei mit gleichem Namen neben die Musikdatei oder füge eigenen Text ein.')}</p>
+        <p className="mt-2 text-soft">{track.source === 'demo' ? t('Dieses Demostück ist instrumental.') : track.source === 'spotify' ? t('Die freie Datenbank LRCLIB kennt ihn noch nicht. Du kannst eigenen Text einfügen.') : t('Lege eine LRC-Datei mit gleichem Namen neben die Musikdatei oder füge eigenen Text ein.')}</p>
         <button type="button" className="btn press mt-5" onClick={() => useDialog.getState().open({ kind: 'lyrics', track })}><FileText size={16} aria-hidden /> {t('Text hinzufügen')}</button>
       </div>
     </div>

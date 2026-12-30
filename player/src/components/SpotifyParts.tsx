@@ -1,19 +1,18 @@
 import { clsx } from 'clsx'
-import { Clock3, MoreHorizontal, Repeat, Repeat1, Shuffle } from 'lucide-react'
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Clock3, MoreHorizontal } from 'lucide-react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { clockTime } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { PageScroll } from '@/shell/page-scroll'
-import { idOf, readPage, remember, remembered, spotify, useSpotify, type Img, type Page, type Ref, type SpTrack } from '@/state/spotify'
+import { readPage, remember, remembered, spotify, useSpotify, webLink, type Img, type Page, type Ref, type SpTrack } from '@/state/spotify'
 import { useUi } from '@/state/ui'
-import { HeartGlyph, NextGlyph, PauseGlyph, PlayGlyph, PreviousGlyph } from './glyphs'
-import { Hint, IconButton, Menu, type MenuItems } from './ui'
+import { PauseGlyph, PlayGlyph } from './glyphs'
+import { Menu, type MenuItems } from './ui'
 import { Levels } from './Transport'
 import { VirtualRows } from './VirtualRows'
 
 export const openSpotify = (id?: string, state?: Record<string, unknown>) => useUi.getState().go('spotify', id, state)
-export const webLink = (uri: string) => `https://open.spotify.com/${uri.split(':').slice(1).join('/')}`
 
 /** Spotify-Cover bleiben laut Gestaltungsregeln unbeschnitten, unbewegt und ohne Auflage. */
 export function Art({ images, name, size = 300, className, round }: { images?: Img[] | null; name: string; size?: number; className?: string; round?: boolean }) {
@@ -140,33 +139,4 @@ export function SpTracks({ tracks, onPlay, album = true, covers = true, label }:
       </div>
     </div>
   )
-}
-
-export function SpHeart({ size = 18 }: { size?: number }) {
-  const liked = useSpotify((s) => s.liked)
-  const label = liked ? t('Aus Lieblingssongs entfernen') : t('Zu Lieblingssongs')
-  return <Hint label={label}><button type="button" className="icon-btn press" aria-label={label} aria-pressed={liked} style={{ color: liked ? 'var(--heart)' : undefined }} onClick={() => void spotify.like()}><HeartGlyph size={size} filled={liked} /></button></Hint>
-}
-
-export function SpTransport({ size = 'm', lean }: { size?: 'm' | 'l'; lean?: boolean }) {
-  const now = useSpotify((s) => s.now)
-  const loading = useSpotify((s) => s.loading)
-  const label = now?.playing ? t('Pause') : t('Wiedergabe')
-  const glyph = size === 'l' ? 25 : 21
-  const repeat = now?.repeat ?? 'off'
-  const wrap = (x: ReactNode) => (lean ? null : x)
-  return (
-    <div className="flex items-center justify-center gap-1.5">
-      {wrap(<IconButton label={t('Zufallswiedergabe')} aria-pressed={!!now?.shuffle} onClick={spotify.shuffle}><Shuffle size={18} strokeWidth={1.7} /></IconButton>)}
-      {wrap(<IconButton label={t('Zurück')} onClick={spotify.previous}><PreviousGlyph size={glyph} /></IconButton>)}
-      <button type="button" className="play-main press" data-size={size} aria-label={label} title={label} aria-busy={loading} onClick={spotify.toggle}>{now?.playing ? <PauseGlyph size={size === 'l' ? 24 : 19} /> : <PlayGlyph size={size === 'l' ? 24 : 19} />}</button>
-      <IconButton label={t('Weiter')} onClick={spotify.next}><NextGlyph size={glyph} /></IconButton>
-      {wrap(<IconButton label={{ off: t('Wiederholung aus'), all: t('Liste wiederholen'), one: t('Titel wiederholen') }[repeat]} aria-pressed={repeat !== 'off'} onClick={spotify.repeat}>{repeat === 'one' ? <Repeat1 size={18} strokeWidth={1.7} /> : <Repeat size={18} strokeWidth={1.7} />}</IconButton>)}
-    </div>
-  )
-}
-
-export const contextRoute = (uri: string | null) => {
-  const kind = uri?.split(':')[1]
-  return uri && kind && ['playlist', 'album', 'artist'].includes(kind) ? `${kind}:${idOf(uri)}` : null
 }

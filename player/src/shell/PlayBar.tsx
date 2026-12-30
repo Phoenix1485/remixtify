@@ -107,7 +107,7 @@ export function Devices() {
   )
 }
 
-function Remaining() {
+export function Remaining() {
   const timer = useSession((s) => s.timer)
   const ref = useRef<HTMLSpanElement>(null)
   useEffect(() => {
@@ -134,15 +134,15 @@ export function useMoreItems(track: Track | undefined, withStage = true): MenuIt
   const next = useSession((s) => s.queue.manual[0] ?? s.queue.upcoming[0])
   const nextTrack = useLibrary((s) => (next ? s.byId.get(next.trackId) : undefined))
   const J = { size: 16, strokeWidth: 1.8, 'aria-hidden': true } as const
+  const foreign = track?.source === 'spotify'
   const minutes = (m: number) => ({ label: t('{n} Minuten', { n: m }), run: () => player.timer({ kind: 'until', endsAt: Date.now() + m * 60000 }) })
   const chapter = track?.chapters.find((c) => clock.now() >= c.startMs && clock.now() < (c.endMs ?? Infinity))
   return [
     ...(withStage ? [{ label: t('Kinomodus'), icon: <Maximize2 {...J} />, hint: 'F', run: () => setStage('cinema') }] : []),
-    { label: t('Equalizer'), icon: <SlidersHorizontal {...J} />, run: () => go('settings', 'klang') },
-    {
+    ...(foreign ? [] : [{ label: t('Equalizer'), icon: <SlidersHorizontal {...J} />, run: () => go('settings', 'klang') }, {
       label: t('Übergang bearbeiten'), icon: <AudioLines {...J} />, disabled: !track || !nextTrack || track.kind !== 'music' || nextTrack.kind !== 'music' || track.id === nextTrack.id,
       run: () => { useUi.setState({ mixPair: [track!.id, nextTrack!.id] }); setOverlay('mix') },
-    },
+    }]),
     {
       label: timer ? t('Timer läuft') : t('Sleep-Timer'), icon: <TimerIcon {...J} />,
       sub: [

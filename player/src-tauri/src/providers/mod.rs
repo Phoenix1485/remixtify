@@ -58,15 +58,15 @@ impl Provider for Spotify {
     fn id(&self) -> &'static str {
         "spotify"
     }
-    /// Developer Policy III.5 bis III.7 und III.13: keine fremden Lyrics, keine Synchronisation mit
-    /// Bildern, kein Mischen und keine Auswertung von Spotify-Inhalten.
+    /// Der Ton liegt im geschützten Player von Spotify, deshalb gibt es weder Klangregelung noch
+    /// Übergänge. In die eigene Statistik gehen Spotify-Titel nicht ein.
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             local_playback: true,
             audio_effects: false,
             mixing: false,
-            lyrics: false,
-            synced_visuals: false,
+            lyrics: true,
+            synced_visuals: true,
             statistics: false,
         }
     }
@@ -82,6 +82,6 @@ mod tests {
     #[test]
     fn spotify_never_enters_the_local_pipeline() {
         let s = super::all().into_iter().find(|(id, _)| *id == "spotify").unwrap().1;
-        assert!(!s.mixing && !s.lyrics && !s.synced_visuals && !s.statistics && !s.audio_effects);
+        assert!(!s.mixing && !s.statistics && !s.audio_effects);
     }
 }

@@ -559,8 +559,10 @@ const groups = {
 
   async spotify() {
     const { mock } = await import('./spotify.mjs')
-    const server = await mock()
-    const app = await launch({ env: { REMIXTIFY_SPOTIFY: server.url } })
+    // Gleicher Titel wie ein lokales Demostück, er darf nur einmal erscheinen.
+    const twin = 'Fenster Nord'
+    const server = await mock({ twin })
+    const app = await launch({ env: { REMIXTIFY_SPOTIFY: server.url, REMIXTIFY_LYRICS: server.url } })
     const { page } = app
     const sp = (f, a) => ev(page, f, a)
     const bar = page.locator('.playbar')
@@ -604,25 +606,121 @@ const groups = {
         await bar.getByRole('button', { name: 'Aus Lieblingssongs entfernen' }).waitFor()
         assert.ok(server.calls.some((c) => c.method === 'PUT' && c.path === '/me/library' && c.query.uris === 'spotify:track:t3'))
       })
+      await test('Großer Player zeigt Cover und Farben des Spotify-Titels', async () => {
+        await until(page, () => window.__remixtify.useSession.getState().foreign?.cover?.startsWith('gast-'))
+        await bar.getByRole('button', { name: 'Großen Player öffnen' }).click()
+        const stage = page.locator('.stage')
+        await stage.locator('h2', { hasText: 'Lied 3' }).first().waitFor()
+        await until(page, () => { const i = document.querySelector('.player-cover img'); return i?.complete && i.naturalWidth > 0 })
+        await until(page, () => window.__remixtify.flight.active === 'player')
+      })
+      await test('Songtext läuft mit und springt per Klick', async () => {
+        await page.keyboard.press('l')
+        const line = page.locator('.lyrics .lyric[data-active="true"]')
+        await line.filter({ hasText: 'Dritte Zeile' }).waitFor()
+        await page.locator('.lyrics .lyric', { hasText: 'Zweite Zeile' }).click()
+        await line.filter({ hasText: 'Zweite Zeile' }).waitFor()
+        const at = await sp(() => window.__sdk.position())
+        assert.ok(at >= 49900 && at < 52000, `Position ${at}`)
+      })
+      await test('Alle 14 Kinomodi zeigen den Spotify-Titel', async () => {
+        await page.keyboard.press('f')
+        await page.locator('.cinema').waitFor()
+        for (const mode of ['covers', 'magazine', 'video', 'stage', 'focus', 'spotlight', 'cards', 'ambient', 'disc', 'orbit', 'flight', 'clock', 'tunnel', 'messages']) {
+          await sp((cinema) => window.__remixtify.useSettings.getState().set({ cinema }), mode)
+          await page.locator(`.cinema[data-mode="${mode}"] .cine-scene`).last().waitFor()
+          await page.waitForTimeout(450)
+          assert.match(await page.locator('.cinema').innerText(), /Lied 3|Zweite|Dritte/i, mode)
+        }
+        assert.ok(await sp(() => window.__remixtify.levels.value.bass) > 0)
+      })
+      await test('Warteschlange von Spotify erscheint, Escape führt zurück', async () => {
+        await page.keyboard.press('q')
+        await page.locator('.queue').getByText('Lied 10', { exact: true }).waitFor()
+        await page.keyboard.press('q')
+        for (let i = 0; i < 3; i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(450) }
+        assert.equal(await sp(() => window.__remixtify.useUi.getState().stage), 'none')
+      })
+      await test('Ohne Treffer erklärt sich der leere Text, eigener Text wird übernommen', async () => {
+        await page.getByRole('button', { name: 'Lied 4 spielen' }).click()
+        await bar.getByText('Lied 4', { exact: true }).waitFor()
+        await page.keyboard.press('l')
+        await page.getByText('Kein Text zu diesem Titel').waitFor()
+        await page.getByRole('button', { name: 'Text hinzufügen' }).click()
+        await page.getByRole('dialog').getByRole('textbox').fill('[00:00.00]Mein Text')
+        await page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click()
+        await page.locator('.lyrics .lyric', { hasText: 'Mein Text' }).waitFor()
+        await page.locator('.dialog').waitFor({ state: 'detached' })
+        for (let i = 0; i < 2; i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(450) }
+        assert.equal(await sp(() => window.__remixtify.useUi.getState().stage), 'none')
+      })
       await test('Es spielt immer nur eine Quelle', async () => {
         await app.play('Fuge', 0)
         await until(page, () => !window.__remixtify.useSpotify.getState().active && !window.__sdk.playing())
         assert.equal(await bar.getAttribute('data-source'), null)
         await page.getByRole('button', { name: 'Lied 2 spielen' }).click()
         await page.locator('.playbar[data-source="spotify"]').waitFor()
-        assert.equal(await sp(() => window.__remixtify.useSession.getState().playing), false)
+        assert.equal(await sp(() => window.__remixtify.api.playback().then((p) => p.playing)), false)
       })
       await test('Lautstärke der Leiste gilt auch für Spotify', async () => {
         await sp(() => window.__remixtify.player.volume(0.3))
-        await until(page, () => window.__sdk.volume() === 0.3)
+        await until(page, () => Math.abs(window.__sdk.volume() - 0.3) < 0.001)
       })
-      await test('Album, Interpret, Suche, Lieblingssongs und großer Player', async () => {
+      await test('Album, Interpret, Suche, Lieblingssongs und Geräte', async () => {
         const go = (id, state) => sp(([id, state]) => window.__remixtify.useUi.getState().go('spotify', id, state), [id, state])
-        for (const [id, name, state] of [['album:a1', 'Tiefdruck'], ['artist:r1', 'Nordlicht'], ['liked', 'Lieblingssongs'], ['now', 'Lied 2'], ['devices', 'Andere Geräte'], ['search', 'Suche auf Spotify', { q: 'nacht' }]]) {
+        for (const [id, name, state] of [['album:a1', 'Tiefdruck'], ['artist:r1', 'Nordlicht'], ['liked', 'Lieblingssongs'], ['devices', 'Andere Geräte']]) {
           await go(id, state)
           await page.locator('.page:not(.page-out)').getByRole('heading', { name, level: 1 }).waitFor()
         }
-        await page.locator('.page:not(.page-out)').getByText('Treffer eins').waitFor()
+      })
+      const here = page.locator('.page:not(.page-out)')
+      await test('Startseite zeigt zuletzt und meistgehörte Musik von Spotify', async () => {
+        await sp(() => window.__remixtify.useUi.getState().go('home'))
+        const section = (name) => here.locator('section', { has: page.getByRole('heading', { name, exact: true }) })
+        await section('Zuletzt gehört').getByText('Lied 5', { exact: true }).waitFor()
+        assert.equal(await section('Zuletzt gehört').getByText('Lied 5', { exact: true }).count(), 1)
+        await section('Meistgehörte Alben').getByText('Tiefdruck', { exact: true }).first().waitFor()
+        assert.match(await section('Meistgehörte Titel').locator('.card').first().innerText(), /Lied 5/)
+        await here.getByRole('button', { name: 'Genauer mit Freigabe von Spotify' }).click()
+        await section('Meistgehörte Titel').getByText('Dauerbrenner').waitFor()
+        assert.equal(await sp(() => window.__remixtify.useSpotify.getState().connected), true)
+      })
+      await test('Verlauf enthält Spotify, Gelöschtes kommt nicht zurück', async () => {
+        await sp(() => window.__remixtify.useUi.getState().go('history'))
+        await here.getByRole('option', { name: /^Lied 6,/ }).waitFor()
+        assert.equal(await here.getByRole('option', { name: /^Lied 5,/ }).count(), 2)
+        await sp(() => window.__remixtify.api.clearPlays())
+        await here.getByRole('option', { name: /^Lied 6,/ }).waitFor({ state: 'detached' })
+        await sp(() => window.__remixtify.useUi.getState().go('home'))
+        await sp(() => window.__remixtify.useUi.getState().go('history'))
+        await page.waitForTimeout(700)
+        assert.equal(await here.getByRole('option', { name: /^Lied/ }).count(), 0)
+      })
+      await test('Suche mischt beide Quellen, nur Lokales trägt einen Hinweis', async () => {
+        await sp(() => window.__remixtify.useUi.getState().go('search', undefined, { q: 'fuge' }))
+        const row = (name) => here.getByRole('option', { name })
+        await row(/^Treffer eins,/).waitFor()
+        assert.equal(await row(/^Fuge,/).count(), 1)
+        assert.equal(await row(/^Fuge,/).locator('.tag').innerText(), 'Lokal')
+        assert.equal(await row(/^Treffer eins,/).locator('.tag').count(), 0)
+        await row(/^Treffer eins,/).dblclick()
+        await page.locator('.playbar[data-source="spotify"]').waitFor()
+        await page.keyboard.press('Control+k')
+        await page.locator('.quick input').fill('fuge')
+        await page.locator('.quick-row', { hasText: 'Treffer eins' }).waitFor()
+        assert.equal(await page.locator('.quick-row', { hasText: 'Fuge' }).locator('.tag').first().innerText(), 'Lokal')
+        await page.keyboard.press('Escape')
+      })
+      await test('Mini-Player zeigt und steuert Spotify', async () => {
+        const wait = app.context.waitForEvent('page')
+        await sp(() => window.__remixtify.api.miniPlayer(true, false, false))
+        const mini = await wait
+        await mini.getByText('Lied 90', { exact: true }).waitFor()
+        await mini.getByRole('button', { name: 'Pause' }).click()
+        await until(page, () => !window.__sdk.playing())
+        await mini.getByRole('button', { name: 'Wiedergabe', exact: true }).waitFor()
+        await sp(() => window.__remixtify.api.miniPlayer(false, false, false))
+        await page.waitForTimeout(400)
       })
       await test('Gesperrte Titelliste erklärt sich, Playlist bleibt abspielbar', async () => {
         await sp(() => window.__remixtify.useUi.getState().go('spotify', 'playlist:p2'))
@@ -800,6 +898,24 @@ const groups = {
       await dialog.getByText('Es liegt kein Update bereit').waitFor()
       await page.keyboard.press('Escape')
       await send({ phase: 'idle' })
+    })
+    await test('Discord verlangt eine ID, schnelle Eingaben bleiben auch nach dem Neustart', async () => {
+      const id = '123456789012345678'
+      const first = await launch()
+      const { page } = first
+      await ev(page, () => window.__remixtify.useUi.getState().go('settings', 'verbindungen'))
+      await page.getByRole('switch', { name: 'Discord-Status' }).click()
+      await page.getByText('Trage zuerst die Anwendungs-ID von Discord ein.').waitFor()
+      assert.equal(await ev(page, () => window.__remixtify.useSettings.getState().discord), false)
+      await page.getByLabel('Discord-Anwendungs-ID').pressSequentially(id, { delay: 45 })
+      await ev(page, () => window.__remixtify.useSettings.getState().set({ spotifyId: 'b'.repeat(32), look: 'forest' }))
+      await page.waitForTimeout(400)
+      assert.equal(await page.getByLabel('Discord-Anwendungs-ID').inputValue(), id)
+      await first.close({ keep: true })
+      const second = await launch({ data: first.data, onboard: false })
+      const s = await ev(second.page, () => { const x = window.__remixtify.useSettings.getState(); return [x.discordId, x.spotifyId, x.look, x.onboarded] })
+      assert.deepEqual(s, [id, 'b'.repeat(32), 'forest', true])
+      await second.close()
     })
     await test('Spotify und Discord lehnen falsche IDs verständlich ab', async () => {
       assert.match(await ev(page, () => window.__remixtify.api.spotifyConnect('kurz').then(() => '', (e) => e)), /32 Zeichen/)

@@ -11,7 +11,7 @@ import { CoverImage, CoverSlot } from '@/stage/CoverSlot'
 import { useActiveLine, useLyrics } from '@/stage/lyrics'
 import { WordLine } from '@/stage/WordLine'
 import { useLibrary } from '@/state/library'
-import { useSession } from '@/state/session'
+import { trackById, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import type { CinemaId } from './modes'
 
@@ -146,7 +146,7 @@ export function useNeighbors(before: number, after: number): Neighbor[] {
     const past = before ? queue.past.slice(-before) : []
     const list = [...past.map((e, i) => ({ e, offset: i - past.length })), { e: queue.current, offset: 0 }, ...[...queue.manual, ...queue.upcoming].slice(0, after).map((e, i) => ({ e, offset: i + 1 }))]
     return list.flatMap(({ e, offset }) => {
-      const track = byId.get(e.trackId)
+      const track = e.trackId < 0 ? trackById(e.trackId) : byId.get(e.trackId)
       return track ? [{ id: e.id, offset, track }] : []
     })
   }, [queue, byId, before, after])

@@ -10,7 +10,7 @@ export function useTint(cover: string | null): string | undefined {
     if (!cover) return setTint(null)
     let gone = false
     let p = cache.get(cover)
-    if (!p) cache.set(cover, (p = api.palette(cover).then((x) => x?.action ?? null, () => null)))
+    if (!p) cache.set(cover, (p = (cover.startsWith('https://') ? api.spotifyCover(cover) : Promise.resolve(cover)).then((id) => (id ? api.palette(id) : null)).then((x) => x?.action ?? null, () => null)))
     void p.then((c) => !gone && setTint(c))
     return () => {
       gone = true

@@ -7,6 +7,7 @@ import { ticker } from '@/lib/ticker'
 import { boot } from '@/state/boot'
 import { useLibrary } from '@/state/library'
 import { useSession, player } from '@/state/session'
+import { levels } from '@/lib/levels'
 import { useSpotify } from '@/state/spotify'
 import { useSettings } from '@/state/settings'
 import { useUi } from '@/state/ui'
@@ -21,6 +22,6 @@ async function start() {
 }
 
 // Zugriff für die End-to-End-Tests, die die echte App über das DevTools-Protokoll steuern.
-Object.assign(window, { __remixtify: { flight, ticker, clock, player, useUi, useSettings, useSession, useLibrary, useSpotify, api } })
+Object.assign(window, { __remixtify: { flight, ticker, clock, player, useUi, useSettings, useSession, useLibrary, useSpotify, levels, api } })
 
 void start()

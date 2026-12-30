@@ -12,7 +12,7 @@ import type { Entry } from '@/lib/types'
 import { trackMenu } from '@/state/actions'
 import { useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
-import { player, useCurrentTrack, useSession } from '@/state/session'
+import { player, trackById, useCurrentTrack, useSession } from '@/state/session'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
 
@@ -44,6 +44,8 @@ export function QueuePanel({ float }: { float: boolean }) {
   const playing = useSession((s) => s.playing)
   const byId = useLibrary((s) => s.byId)
   const track = useCurrentTrack()
+  // Reihenfolge und Inhalt der Spotify-Warteschlange lassen sich von außen nicht ändern.
+  const foreign = track?.source === 'spotify'
   const box = useRef<HTMLDivElement>(null)
   const [focus, setFocus] = useState<number | null>(null)
   const items = useMemo(
@@ -67,6 +69,7 @@ export function QueuePanel({ float }: { float: boolean }) {
     undoToast(t('„{x}“ aus der Warteschlange entfernt', { x: title }))
   }
   const keys = (e: KeyboardEvent, i: number, entry: Entry, title: string) => {
+    if (foreign) return void (e.key === 'Enter' && player.jump(entry.id))
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault()
       const to = i + (e.key === 'ArrowUp' ? -1 : 1)
@@ -109,7 +112,7 @@ export function QueuePanel({ float }: { float: boolean }) {
                 </div>
               )
             }
-            const x = byId.get(item.entry.trackId)
+            const x = item.entry.trackId < 0 ? trackById(item.entry.trackId) : byId.get(item.entry.trackId)
             if (!x) return null
             return (
               <div
@@ -128,14 +131,14 @@ export function QueuePanel({ float }: { float: boolean }) {
                 style={place}
                 onKeyDown={(e) => keys(e, it.index, item.entry, x.title)}
                 onDoubleClick={() => player.jump(item.entry.id)}
-                onContextMenu={(e) => openMenu(e, trackMenu([x], ['line', { label: t('Jetzt spielen'), run: () => player.jump(item.entry.id) }, { label: t('Aus Warteschlange entfernen'), run: () => remove(item.entry, x.title) }]))}
+                onContextMenu={(e) => openMenu(e, foreign ? [{ label: t('Jetzt spielen'), run: () => player.jump(item.entry.id) }] : trackMenu([x], ['line', { label: t('Jetzt spielen'), run: () => player.jump(item.entry.id) }, { label: t('Aus Warteschlange entfernen'), run: () => remove(item.entry, x.title) }]))}
               >
                 <Cover id={x.cover} name={x.title} className="h-10 w-10" />
                 <span className="min-w-0"><span className="clip block font-semibold">{x.title}</span><span className="sub clip block">{x.artist}</span></span>
-                <span className="flex items-center">
+                {!foreign && <span className="flex items-center">
                   <button type="button" className="icon-btn !h-8 !w-8 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={t('„{x}“ entfernen', { x: x.title })} onClick={() => remove(item.entry, x.title)}><X size={15} aria-hidden /></button>
                   <span {...grip(it.index)} className="grid h-10 w-7 cursor-grab touch-none place-items-center text-faint active:cursor-grabbing" title={t('Ziehen zum Sortieren, Alt+Pfeil per Tastatur')}><GripVertical size={16} aria-hidden /></span>
-                </span>
+                </span>}
               </div>
             )
           })}

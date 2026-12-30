@@ -14,8 +14,8 @@ use std::{
 };
 
 const SCOPES: &str = "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state \
-     user-read-currently-playing user-read-recently-played user-library-read user-library-modify user-follow-read \
-     playlist-read-private playlist-read-collaborative";
+     user-read-currently-playing user-read-recently-played user-top-read user-library-read user-library-modify user-follow-read \
+     playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public";
 const SERVICE: &str = "dev.remixtify.player";
 
 #[derive(Clone)]
@@ -156,7 +156,7 @@ impl std::fmt::Display for ApiError {
         match self {
             Self::NotConnected => write!(f, "Spotify ist nicht verbunden"),
             Self::Expired => write!(f, "Die Verbindung zu Spotify ist abgelaufen. Bitte neu verbinden."),
-            Self::Status(403, m) if m.contains("scope") => write!(f, "Der Verbindung fehlen Rechte. Bitte trennen und neu anmelden."),
+            Self::Status(403, m) if m.contains("scope") => write!(f, "Dafür fehlt der Verbindung noch eine Freigabe."),
             Self::Status(403, m) if m.contains("registered") => write!(f, "Dieses Konto ist in deiner Spotify-App nicht freigegeben. Trage es dort unter User Management ein."),
             Self::Status(403, m) => write!(f, "Spotify erlaubt das nicht: {m}. Zum Abspielen ist Premium nötig."),
             Self::Status(404, _) => write!(f, "Kein aktives Spotify-Gerät. Öffne Spotify auf einem Gerät."),
@@ -311,6 +311,17 @@ impl Client {
         self.bearer()
     }
 
+    /// Holt ein Coverbild, nur von den Bildservern von Spotify.
+    pub fn image(&self, link: &str) -> Result<Vec<u8>, ApiError> {
+        let host = url::Url::parse(link).ok().filter(|u| u.scheme() == "https").and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+        let own = [".scdn.co", ".spotifycdn.com"].iter().any(|d| host.ends_with(d));
+        let test = crate::windows::testing() && link.starts_with(&self.ends.api);
+        if !own && !test {
+            return Err(ApiError::Status(400, "Unbekannte Bildadresse".into()));
+        }
+        agent().get(link).call().and_then(|r| r.into_body().read_to_vec()).map_err(|e| ApiError::Network(e.to_string()))
+    }
+
     /// Einzige Befehle, die bei Spotify etwas ändern.
     pub fn control(&self, action: &str, arg: &Value) -> Result<Value, ApiError> {
         let n = |k: &str| arg[k].as_i64().unwrap_or(0);
@@ -354,6 +365,13 @@ impl Client {
             "like" => {
                 let path = format!("/me/library?{}", query(&[("uris", text("uri"))]));
                 self.call(if on("on") { "PUT" } else { "DELETE" }, &path, None)
+            }
+            "add" => {
+                let id = text("playlist");
+                if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+                    return Err(ApiError::Status(400, "Unbekannte Playlist".into()));
+                }
+                self.call("POST", &format!("/playlists/{id}/items"), Some(json!({ "uris": arg["uris"] })))
             }
             "transfer" => self.call("PUT", "/me/player", Some(json!({ "device_ids": [text("device")], "play": on("play") }))),
             _ => Err(ApiError::Status(400, "Unbekannter Befehl".into())),

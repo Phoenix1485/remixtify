@@ -5,16 +5,22 @@ import { Collage, Cover, LikedCover } from '@/components/Cover'
 import { t } from '@/lib/i18n'
 import type { Track } from '@/lib/types'
 import { playlistTracks, rank, useLibrary } from '@/state/library'
+import { useSpotifyEntries } from '@/shell/Sidebar'
+import { blend, useLocalBadge, useSpotifySearch } from '@/state/find'
 import { player } from '@/state/session'
+import { picture } from '@/state/spotify'
 import { useSettings } from '@/state/settings'
 import { useUi, type View } from '@/state/ui'
 
-interface Hit { key: string; title: string; sub: string; art: ReactNode; run: () => void; queue?: Track[] }
+interface Hit { key: string; title: string; sub: string; badge?: string; art: ReactNode; run: () => void; queue?: Track[] }
 
 const VIEWS: [View, string][] = [['liked', 'Lieblingssongs'], ['history', 'Verlauf'], ['local', 'Lokale Dateien'], ['themes', 'Designs'], ['settings', 'Einstellungen'], ['podcasts', 'Podcasts'], ['books', 'Hörbücher'], ['library', 'Bibliothek']]
 
 function useHits(q: string): Hit[] {
   const lib = useLibrary()
+  const sp = useSpotifySearch(q)
+  const badge = useLocalBadge()
+  const foreign = useSpotifyEntries()
   const recents = useSettings((s) => s.recents)
   return useMemo(() => {
     const { go } = useUi.getState()
@@ -42,20 +48,28 @@ function useHits(q: string): Hit[] {
       return f ? { key: `f${id}`, title: f.title, sub: t('Podcast'), art: <Cover id={f.cover} name={f.title} className={art} />, run: () => go('feed', id) } : null
     }
     const by: Record<string, (id: string) => Hit | null> = { album, book: album, artist, playlist, podcast: feed }
-    if (!q.trim()) return recents.flatMap((r) => by[r.kind]?.(r.id) ?? []).slice(0, 8)
+    // Zuletzt geöffnete Spotify-Ziele tragen ihre Art in der Nummer.
+    const remote = (kind: string, id: string): Hit | null => {
+      const e = foreign.find((x) => x.kind === kind && x.id === id)
+      return e ? { key: `s${id}`, title: e.title, sub: e.sub, art: <span className={`block ${art}`}>{e.art}</span>, run: () => go('spotify', id) } : null
+    }
+    if (!q.trim()) return recents.flatMap((r) => by[r.kind]?.(r.id) ?? remote(r.kind, r.id) ?? []).slice(0, 8)
+    const mark = (h: Hit): Hit => (badge ? { ...h, badge } : h)
     const some = <T,>(xs: (T | null)[]) => xs.filter((x): x is T => x !== null)
     const pages = rank(VIEWS, q, (v) => [t(v[1])], 2).map(([view, name]): Hit => ({ key: `v${view}`, title: t(name), sub: t('Ansicht'), art: view === 'liked' ? <LikedCover className={art} /> : <span className="cover grid h-[34px] w-[34px] place-items-center"><Search size={15} aria-hidden /></span>, run: () => go(view) }))
     return [
-      ...rank(lib.music, q, (x) => [x.title, x.artist, x.album], 5).map(track),
-      ...some(rank(lib.artists.values(), q, (x) => [x.name], 2).map((x) => artist(x.id))),
-      ...some(rank(lib.albums.values(), q, (x) => [x.title, x.artist], 3).map((x) => album(x.id))),
+      ...blend(rank(lib.music, q, (x) => [x.title, x.artist, x.album], 5), sp.tracks.slice(0, 6), q, (x) => [x.title, x.artist]).slice(0, 7).map(({ x, local }) => (local ? mark(track(x)) : track(x))),
+      ...some(rank(lib.artists.values(), q, (x) => [x.name], 2).map((x) => artist(x.id))).map(mark),
+      ...sp.artists.slice(0, 2).map((x): Hit => ({ key: x.uri, title: x.name, sub: t('Interpret'), art: <Cover id={picture(x.images)} name={x.name} round className={art} />, run: () => go('spotify', `artist:${x.id}`) })),
+      ...some(rank(lib.albums.values(), q, (x) => [x.title, x.artist], 3).map((x) => album(x.id))).map(mark),
+      ...sp.albums.slice(0, 3).map((x): Hit => ({ key: x.uri, title: x.name, sub: `${t('Album')}, ${x.artists[0]?.name ?? ''}`, art: <Cover id={picture(x.images)} name={x.name} className={art} />, run: () => go('spotify', `album:${x.id}`) })),
       ...some(rank(lib.playlists, q, (x) => [x.name], 3).map((x) => playlist(String(x.id)))),
       ...some(rank(lib.feeds, q, (x) => [x.title, x.author], 2).map((x) => feed(String(x.id)))),
       ...rank(lib.episodes, q, (x) => [x.title, x.album], 2).map(track),
       ...some(rank(lib.books.values(), q, (x) => [x.title, x.artist], 2).map((x) => album(x.id))),
       ...pages,
     ]
-  }, [lib, q, recents])
+  }, [lib, q, recents, sp.tracks, sp.artists, sp.albums, badge, foreign])
 }
 
 export function QuickSearch() {
@@ -125,12 +139,12 @@ function Palette({ close }: { close: () => void }) {
       </div>
       <div ref={list} id="quick-list" role="listbox" aria-label={t('Treffer')} className="mt-2 min-h-0 flex-1 overflow-y-auto">
         {!q.trim() && hits.length > 0 && <p className="menu-label">{t('Zuletzt geöffnet')}</p>}
-        {q.trim() && !hits.length && <p className="px-3 py-4 text-soft">{t('Kein Treffer für „{x}“ in deiner Bibliothek.', { x: q.trim() })}</p>}
+        {q.trim() && !hits.length && <p className="px-3 py-4 text-soft">{t('Kein Treffer für „{x}“', { x: q.trim() })}</p>}
         {!q.trim() && !hits.length && <p className="px-3 py-4 text-soft">{t('Tippe einen Titel, ein Album oder eine Ansicht.')}</p>}
         {rows.map((h, i) => (
           <button key={h.key} id={`quick-${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} className="quick-row" onPointerMove={() => i !== at && setAt(i)} onClick={() => run(h)}>
             {h.art}
-            <span className="min-w-0"><span className="clip block font-semibold">{h.title}</span><span className="sub clip block">{h.sub}</span></span>
+            <span className="min-w-0"><span className="clip block font-semibold">{h.title}</span><span className="sub flex min-w-0 items-center gap-1.5">{h.badge && <span className="tag">{h.badge}</span>}<span className="clip">{h.sub}</span></span></span>
           </button>
         ))}
       </div>

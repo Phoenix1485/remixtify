@@ -38,6 +38,8 @@ const MIGRATIONS: &[&str] = &[
      CREATE TABLE transitions(a INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, b INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, spec TEXT NOT NULL, PRIMARY KEY(a, b));
      CREATE TABLE palettes(cover TEXT PRIMARY KEY, data TEXT NOT NULL);
      CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    "CREATE TABLE spotify_plays(uri TEXT NOT NULL, played_at INTEGER NOT NULL, ms INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(uri, played_at)) WITHOUT ROWID;
+     CREATE INDEX spotify_plays_time ON spotify_plays(played_at);",
 ];
 
 const COLS: &str = "id,uri,source,kind,title,artist,album,album_artist,genre,year,track_no,disc_no,duration_ms,cover,added_at,missing,size,fingerprint,codec,bitrate,credits,chapters,bpm,bpm_confidence,first_beat,key,key_name,lufs,analysed,liked_at,position_ms,finished,description,published_at,feed_id";
@@ -393,7 +395,51 @@ impl Db {
     }
 
     pub fn clear_plays(&self) -> R<()> {
-        self.with(|c| c.execute("DELETE FROM plays", []).map(drop))
+        self.with(|c| c.execute_batch("DELETE FROM plays; DELETE FROM spotify_plays;"))
+    }
+
+    /// Spotify meldet dieselbe Wiedergabe mehrfach, Uhrzeit und Titel machen sie eindeutig.
+    pub fn add_spotify_plays(&self, list: &[SpotifyPlay]) -> R<usize> {
+        self.with(|c| {
+            let tx = c.transaction()?;
+            let mut n = 0;
+            for p in list {
+                n += tx.execute("INSERT OR IGNORE INTO spotify_plays(uri,played_at,ms,data) VALUES(?,?,?,?)", params![p.uri, p.played_at, p.ms, p.data.to_string()])?;
+            }
+            tx.commit()?;
+            Ok(n)
+        })
+    }
+
+    pub fn spotify_plays(&self, from: i64, to: i64) -> R<Vec<SpotifyPlay>> {
+        self.with(|c| {
+            c.prepare("SELECT uri,played_at,ms,data FROM spotify_plays WHERE played_at>=? AND played_at<? ORDER BY played_at DESC LIMIT 20000")?
+                .query_map([from, to], |r| Ok(SpotifyPlay { uri: r.get(0)?, played_at: r.get(1)?, ms: r.get(2)?, data: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default() }))?
+                .collect()
+        })
+    }
+
+    pub fn clear_spotify_plays(&self) -> R<()> {
+        self.with(|c| c.execute("DELETE FROM spotify_plays", []).map(drop))
+    }
+
+    /// Schreibt das Protokoll in die Hauptdatei, damit nach dem Beenden alles an einer Stelle liegt.
+    pub fn settle(&self) -> R<()> {
+        self.with(|c| c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
+    }
+
+    /// Entfernt Playlists, die ausschließlich Demostücke enthalten, und leere Reste früherer Demos.
+    pub fn delete_demo_playlists(&self, names: &[&str]) -> R<()> {
+        self.with(|c| {
+            c.execute(
+                "DELETE FROM playlists WHERE id IN (SELECT i.playlist_id FROM playlist_items i JOIN tracks t ON t.id=i.track_id GROUP BY i.playlist_id HAVING SUM(t.source<>'demo')=0)",
+                [],
+            )?;
+            for name in names {
+                c.execute("DELETE FROM playlists WHERE name=? AND description='' AND id NOT IN (SELECT playlist_id FROM playlist_items)", [name])?;
+            }
+            Ok(())
+        })
     }
 
     pub fn bookmarks(&self) -> R<Vec<Bookmark>> {
@@ -455,6 +501,38 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spotify_plays_count_once_and_vanish_with_the_history() {
+        let db = Db::memory().unwrap();
+        let p = |at| SpotifyPlay { uri: "spotify:track:a".into(), played_at: at, ms: 9, data: serde_json::json!({ "name": "A" }) };
+        assert_eq!(db.add_spotify_plays(&[p(5), p(7)]).unwrap(), 2);
+        assert_eq!(db.add_spotify_plays(&[p(5), p(9)]).unwrap(), 1);
+        let l = db.spotify_plays(0, 9).unwrap();
+        assert_eq!(l.iter().map(|x| x.played_at).collect::<Vec<_>>(), [7, 5]);
+        assert_eq!(l[0].data["name"], "A");
+        db.clear_plays().unwrap();
+        assert!(db.spotify_plays(0, 99).unwrap().is_empty());
+    }
+
+    #[test]
+    fn data_of_older_versions_survives_the_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("remixtify.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(MIGRATIONS[0]).unwrap();
+            c.pragma_update(None, "user_version", 1).unwrap();
+            c.execute("INSERT INTO kv VALUES('settings','{\"spotifyId\":\"abc\"}')", []).unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.get("settings").unwrap().unwrap(), "{\"spotifyId\":\"abc\"}");
+        assert!(db.spotify_plays(0, 1).unwrap().is_empty());
+        db.put("settings", "neu").unwrap();
+        db.settle().unwrap();
+        drop(db);
+        assert_eq!(Db::open(&path).unwrap().get("settings").unwrap().unwrap(), "neu");
+    }
 
     fn t(uri: &str) -> (Track, i64) {
         (Track { uri: uri.into(), source: "local".into(), kind: "music".into(), title: uri.into(), added_at: 1, ..Default::default() }, 5)

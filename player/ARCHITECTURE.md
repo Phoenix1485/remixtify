@@ -34,6 +34,7 @@ React-Oberfläche ──invoke──▶ commands.rs ──▶ Player ──Cmd�
 | `db.rs` | SQLite mit Migrationen |
 | `providers/` | Local, Demo, Feeds, Spotify |
 | `covers.rs`, `palette.rs` | Vorschaubilder, Farben in OKLab |
+| `online.rs` | Songtexte aus LRCLIB |
 | `update.rs` | Suche, Download und signaturgeprüfte Installation neuer Versionen |
 | `windows.rs`, `media.rs`, `discord.rs`, `perf.rs` | Systemanbindung |
 
@@ -61,12 +62,26 @@ Jede Quelle meldet ihre Fähigkeiten (`providers/mod.rs`). Die Übersicht steht 
 | Eigene Wiedergabe | ja | ja | ja, nach dem Laden | ja, über das Web Playback SDK |
 | Equalizer, Effekte | ja | ja | ja | nein |
 | Übergänge, Mischen | ja | ja | nein | nein |
-| Songtexte, Bilder im Takt | ja | ja | nein | nein |
-| Verlauf, Rückblick | ja | ja | Position | nein |
+| Songtexte, Player-Designs, Kino | ja | ja | nein | ja |
+| Verlauf, Rückblick | ja | ja | Position | ja, laut Spotify |
 
-Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/policy), Fassung mit Gültigkeit ab 7. Januar 2027: III.5 Songtexte und andere Dienste, III.6 Synchronisation mit Bildern, III.7 Mischen und Überblenden, III.11 Nachbau der Kernoberfläche ohne schriftliche Zustimmung, III.13 Auswertung, VI.2 Namensgebung. Deshalb laufen Spotify-Titel nie durch die eigene Engine, bekommen keine Songtexte, kein Kino und keine Übergänge und erscheinen nicht in Verlauf oder Rückblick. Cover bleiben unbeschnitten, unbewegt und ohne Auflage.
+Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/policy), Fassung mit Gültigkeit ab 7. Januar 2027: III.5 Songtexte und andere Dienste, III.6 Synchronisation mit Bildern, III.7 Mischen und Überblenden, III.11 Nachbau der Kernoberfläche ohne schriftliche Zustimmung, III.13 Auswertung, VI.2 Namensgebung. Spotify-Titel laufen nie durch die eigene Engine.
 
-**Wiedergabe.** `state/spotify.ts` lädt `sdk.scdn.co/spotify-player.js` erst nach der Anmeldung und nur im Hauptfenster. Die App meldet sich damit als Spotify-Gerät „Remixtify“ an, gestartet wird über die Web API. Solange Spotify spielt, ersetzt `SpotifyBar` die lokale Leiste, und `external` leitet die Tastenkürzel um. Es spielt immer nur eine Quelle: Startet lokale Musik, pausiert Spotify, und umgekehrt.
+**Bewusste Abweichung.** Auf Wunsch des Projektinhabers gelten Songtexte, Player-Designs, Kinomodi und die Auswertung im Rückblick auch für Spotify-Titel. Das widerspricht III.5, III.6 und III.13 der Policy und den Gestaltungsregeln für Cover. Spotify kann dafür die Client-ID sperren.
+
+**Wiedergabe.** `state/spotify.ts` lädt `sdk.scdn.co/spotify-player.js` erst nach der Anmeldung und nur im Hauptfenster. Die App meldet sich damit als Spotify-Gerät „Remixtify“ an, gestartet wird über die Web API. `receive` macht aus dem laufenden Titel über `showForeign` einen gewöhnlichen `Track` mit negativer Nummer. Player, Text, Kino, Warteschlange, Farben und Tastenkürzel arbeiten dadurch ohne Sonderwege damit, `external` leitet die Bedienung an Spotify weiter. Es spielt immer nur eine Quelle.
+
+**Cover.** `Covers::add_guest` hält die letzten 60 Spotify-Cover im Arbeitsspeicher. So können Farben und Szenen damit rechnen, auf der Platte landet nichts.
+
+**Bewegung.** Der Ton von Spotify ist geschützt und wird nicht gemessen. `levels.ts` bewegt die Szenen dort mit einer ruhigen Welle aus der Titelzeit, nicht im Takt.
+
+**Verlauf und Meistgehörtes.** `syncPlays` übernimmt die letzten 50 Wiedergaben von Spotify in die Tabelle `spotify_plays`, beim Start, nach jedem Titel und alle zehn Minuten. `state/plays.ts` legt sie mit den lokalen zusammen. Meistgehörtes kommt von Spotify (`/me/top`), ohne diese Freigabe aus dem Verlauf. Abmelden löscht die Einträge.
+
+**Suche.** `state/find.ts` mischt beide Quellen. Was lokal vorliegt, erscheint nur einmal und trägt den Hinweis „Lokal“.
+
+**Mini-Player.** Der Spotify-Player lebt im Hauptfenster, `state/relay.ts` überträgt Stand und Tasten.
+
+**Songtexte.** `online.rs` fragt LRCLIB nach Interpret, Titel, Album und Dauer, liest Wort- und Zeilenzeiten und legt Treffer in der Datenbank ab. Zeitmarken gelten nur, wenn die Dauer auf drei Sekunden passt. Eigener Text geht immer vor.
 
 **Bibliothek.** Playlists, Alben, Interpreten und Lieblingssongs liegen nur im Arbeitsspeicher und verschwinden beim Abmelden. Das Backend lässt nur eine feste Liste von Lesepfaden zu und erneuert den Zugang nie doppelt.
 

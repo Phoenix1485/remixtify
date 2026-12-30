@@ -127,6 +127,8 @@
 }
 @media (max-width: 479px) { .hero h1 { font-size: 1.625rem; line-height: 1.875rem; } .quick-tile .sub { display: none; } }
 
+.tag { flex: none; padding: 1px 6px; border-radius: 5px; background: rgb(255 255 255 / 0.13); color: var(--ink); font-size: 0.6875rem; font-weight: 600; line-height: 1.35; }
+
 /* Spotify-Inhalte: Cover ohne Beschnitt, Bewegung und Auflage, Rundung 4 und 8 Pixel. */
 .sp-art { display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: #191414; flex: none; color: var(--soft); font-weight: 700; }
 .sp-art[data-large='true'] { border-radius: 8px; font-size: 2.5rem; }

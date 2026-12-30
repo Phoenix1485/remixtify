@@ -3,6 +3,8 @@ import { api, on } from '@/lib/api'
 import { clock } from '@/lib/clock'
 import { clamp } from '@/lib/motion'
 import { ticker } from '@/lib/ticker'
+import { primaryArtist } from '@/state/library'
+import { useSettings } from '@/state/settings'
 import type { LyricLine, Lyrics, Track, Word } from '@/lib/types'
 
 export const fill = (w: Pick<Word, 'startMs' | 'endMs'>, ms: number) => clamp((ms - w.startMs) / Math.max(1, w.endMs - w.startMs))
@@ -32,16 +34,24 @@ on('lyrics', ({ id }) => {
   window.dispatchEvent(new CustomEvent('lyrics-changed', { detail: id }))
 })
 
+/** Eigener Text zuerst. Fehlt er, fragt das Backend die freie Datenbank LRCLIB. */
+async function load(track: Track): Promise<Lyrics | null> {
+  const online = useSettings.getState().onlineLyrics
+  const own = track.id < 0 ? null : await api.lyrics(track.id)
+  if (own || track.kind !== 'music' || (track.source !== 'spotify' && (track.source !== 'local' || !online))) return own
+  return api.findLyrics({ uri: track.uri, artist: primaryArtist(track.artist), title: track.title, album: track.album, seconds: track.durationMs / 1000, online })
+}
+
 export function useLyrics(track: Track | undefined): LyricState {
   const id = track?.id
   const [state, setState] = useState<{ id: number | undefined; value: LyricState }>({ id: undefined, value: { status: 'loading' } })
   useEffect(() => {
-    if (id === undefined) return
+    if (id === undefined || !track) return
     let gone = false
-    const load = () => {
+    const fetch = () => {
       let p = cache.get(id)
       if (!p) {
-        cache.set(id, (p = api.lyrics(id)))
+        cache.set(id, (p = load(track)))
         if (cache.size > 30) cache.delete(cache.keys().next().value!)
       }
       p.then(
@@ -52,13 +62,15 @@ export function useLyrics(track: Track | undefined): LyricState {
         },
       )
     }
-    load()
-    const changed = (e: Event) => (e as CustomEvent<number>).detail === id && load()
+    fetch()
+    const changed = (e: Event) => (e as CustomEvent<number>).detail === id && fetch()
     window.addEventListener('lyrics-changed', changed)
     return () => {
       gone = true
       window.removeEventListener('lyrics-changed', changed)
     }
+    // Der Titel gehört fest zur Nummer, nur sein Cover kommt später dazu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
   return state.id === id ? state.value : { status: 'loading' }
 }

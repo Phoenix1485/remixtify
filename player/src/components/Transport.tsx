@@ -8,7 +8,8 @@ import { clamp } from '@/lib/motion'
 import { ticker } from '@/lib/ticker'
 import type { Track } from '@/lib/types'
 import { useLibrary } from '@/state/library'
-import { player, useCurrentTrack, useSession } from '@/state/session'
+import { external, player, useCurrentTrack, useSession } from '@/state/session'
+import { useSpotify } from '@/state/spotify'
 import { HeartGlyph, NextGlyph, PauseGlyph, PlayGlyph, PreviousGlyph } from './glyphs'
 import { Hint, IconButton, Slider } from './ui'
 
@@ -56,15 +57,9 @@ export function TransportButtons({ size = 'm', lean }: { size?: 'm' | 'l'; lean?
  * Zeitspur. Die Position schreibt direkt ins DOM, React rendert dabei nicht.
  * Der Sprung passiert erst beim Loslassen, Escape verwirft ihn.
  */
-export interface SeekSource { clock: typeof clock; durationMs: number; seek: (ms: number) => void; nudge: (delta: number) => void }
-
-export function SeekBar({ times = true, className, source }: { times?: boolean; className?: string; source?: SeekSource }) {
-  const local = useSession((s) => s.durationMs)
-  const loaded = useSession((s) => s.trackId !== null)
-  const duration = source?.durationMs ?? local
-  const has = source ? true : loaded
-  const time = source?.clock ?? clock
-  const { seek, nudge } = source ?? player
+export function SeekBar({ times = true, className }: { times?: boolean; className?: string }) {
+  const duration = useSession((s) => s.durationMs)
+  const has = useSession((s) => s.trackId !== null)
   const bar = useRef<HTMLDivElement>(null)
   const fill = useRef<HTMLDivElement>(null)
   const lane = useRef<HTMLDivElement>(null)
@@ -74,7 +69,7 @@ export function SeekBar({ times = true, className, source }: { times?: boolean; 
   const [tip, setTip] = useState<{ x: number; ms: number } | null>(null)
 
   const paint = useCallback(() => {
-    const ms = drag.current ?? time.now()
+    const ms = drag.current ?? clock.now()
     const u = duration > 0 ? clamp(ms / duration) : 0
     if (fill.current) fill.current.style.transform = `scaleX(${u})`
     if (lane.current) lane.current.style.transform = `translateX(${u * 100}%)`
@@ -84,7 +79,7 @@ export function SeekBar({ times = true, className, source }: { times?: boolean; 
       bar.current?.setAttribute('aria-valuenow', String(Math.round(ms / 1000)))
       bar.current?.setAttribute('aria-valuetext', label)
     }
-  }, [duration, time])
+  }, [duration])
 
   useEffect(() => {
     paint()
@@ -100,10 +95,10 @@ export function SeekBar({ times = true, className, source }: { times?: boolean; 
   const end = (commit: boolean) => {
     const v = drag.current
     drag.current = null
-    time.hold(null)
+    clock.hold(null)
     setDragging(false)
     setTip(null)
-    if (commit && v !== null) seek(v)
+    if (commit && v !== null) player.seek(v)
     paint()
   }
   const keys = (e: KeyboardEvent) => {
@@ -114,8 +109,8 @@ export function SeekBar({ times = true, className, source }: { times?: boolean; 
     } else if (step) {
       e.preventDefault()
       e.stopPropagation()
-      nudge(step)
-    } else if (e.key === 'Home') seek(0)
+      player.nudge(step)
+    } else if (e.key === 'Home') player.seek(0)
   }
   useEffect(() => {
     if (!dragging) return
@@ -123,13 +118,13 @@ export function SeekBar({ times = true, className, source }: { times?: boolean; 
       if (e.key !== 'Escape') return
       e.stopImmediatePropagation()
       drag.current = null
-      time.hold(null)
+      clock.hold(null)
       setDragging(false)
       setTip(null)
     }
     window.addEventListener('keydown', cancel, true)
     return () => window.removeEventListener('keydown', cancel, true)
-  }, [dragging, time])
+  }, [dragging])
 
   return (
     <div className={clsx('flex w-full items-center gap-2.5 text-[0.75rem] text-soft tnum', className)}>
@@ -151,7 +146,7 @@ export function SeekBar({ times = true, className, source }: { times?: boolean; 
           e.currentTarget.setPointerCapture(e.pointerId)
           const p = at(e)
           drag.current = p.ms
-          time.hold(p.ms)
+          clock.hold(p.ms)
           setTip(p)
           setDragging(true)
           paint()
@@ -161,7 +156,7 @@ export function SeekBar({ times = true, className, source }: { times?: boolean; 
           const p = at(e)
           if (drag.current !== null) {
             drag.current = p.ms
-            time.hold(p.ms)
+            clock.hold(p.ms)
             paint()
           }
           setTip(p)
@@ -197,9 +192,11 @@ export function Volume({ className }: { className?: string }) {
 
 /** `plain` verzichtet auf den Tooltip, damit lange Listen beim Scrollen leicht bleiben. */
 export function Heart({ track, size = 18, className, plain }: { track: Track; size?: number; className?: string; plain?: boolean }) {
-  const toggle = useLibrary((s) => s.toggleLike)
+  const like = useLibrary((s) => s.toggleLike)
   const ref = useRef<HTMLSpanElement>(null)
-  const liked = !!track.likedAt
+  const remote = useSpotify((s) => s.liked)
+  const foreign = track.source === 'spotify'
+  const liked = foreign ? remote : !!track.likedAt
   const label = liked ? t('Aus Lieblingssongs entfernen') : t('Zu Lieblingssongs')
   const button = (
     <button
@@ -210,7 +207,8 @@ export function Heart({ track, size = 18, className, plain }: { track: Track; si
       style={{ color: liked ? 'var(--heart)' : undefined }}
       onClick={(e) => {
         e.stopPropagation()
-        void toggle(track.id)
+        if (foreign) external.current?.like()
+        else void like(track.id)
         if (document.documentElement.dataset.motion !== 'reduced') {
           ref.current?.animate(
             [{ transform: 'scale(1)' }, { transform: 'scale(.84)', offset: 0.24 }, { transform: 'scale(1.16)', offset: 0.6 }, { transform: 'scale(1)' }],

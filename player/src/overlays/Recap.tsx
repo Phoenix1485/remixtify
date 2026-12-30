@@ -4,16 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Cover } from '@/components/Cover'
 import { Mark } from '@/components/glyphs'
 import { IconButton, Segment } from '@/components/ui'
-import { api } from '@/lib/api'
 import { count, date, number } from '@/lib/format'
 import { SceneRenderer } from '@/lib/gl'
 import { t } from '@/lib/i18n'
 import { isReduced } from '@/lib/motion'
 import { buildRecap, type Recap as Data } from '@/lib/recap'
 import { ticker } from '@/lib/ticker'
-import type { Play } from '@/lib/types'
 import { lookById } from '@/looks'
-import { useLibrary } from '@/state/library'
+import { since, usePlays } from '@/state/plays'
 import { player } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { useUi } from '@/state/ui'
@@ -43,24 +41,15 @@ function Sky() {
 }
 
 function Pages() {
-  const byId = useLibrary((s) => s.byId)
   const [span, setSpan] = useState<'year' | 'month'>('year')
-  const [plays, setPlays] = useState<Play[] | null>(null)
+  const from = span === 'year' ? new Date(new Date().getFullYear(), 0, 1).getTime() : since(30)
+  const { list: plays } = usePlays(from)
   const [page, setPage] = useState(0)
   const bars = useRef<(HTMLElement | null)[]>([])
   const elapsed = useRef(0)
   const held = useRef(false)
   const close = () => useUi.getState().setOverlay(null)
-  useEffect(() => {
-    const now = new Date()
-    const from = span === 'year' ? new Date(now.getFullYear(), 0, 1).getTime() : now.getTime() - 30 * 86400000
-    let gone = false
-    void api.plays(from, now.getTime() + 1000).then((p) => !gone && setPlays(p), () => !gone && setPlays([]))
-    return () => {
-      gone = true
-    }
-  }, [span])
-  const data = useMemo(() => (plays ? buildRecap(plays, byId) : null), [plays, byId])
+  const data = useMemo(() => (plays ? buildRecap(plays.map((x) => x.play), new Map(plays.map((x) => [x.track.id, x.track]))) : null), [plays])
 
   const turn = useCallback((to: number) => {
     elapsed.current = 0

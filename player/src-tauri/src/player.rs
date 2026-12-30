@@ -732,6 +732,7 @@ impl Player {
         self.save_position();
         self.finish_listening();
         self.engine.send(Cmd::Shutdown);
+        let _ = self.db.settle();
     }
 }
 

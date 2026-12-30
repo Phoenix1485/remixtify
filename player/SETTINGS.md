@@ -21,6 +21,7 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | Texte | Aufdeckung, Bewegung, Farbe | je Ansicht, 32 Kombinationen | Maske, Anheben | ja |
 | | Schriftgröße | 70–160 % | 100 % | ja |
 | | Bewegungsstärke | 0–150 % | 100 % | ja |
+| | Texte online suchen (LRCLIB) | an, aus | an | |
 | | Übersetzung zeigen | an, aus | an | |
 | Darstellung | Modus | Liquid Glass, Classic, OLED Schwarz, Performance | Liquid Glass | ja |
 | | Palette | Nachtblau, Violett, Bernstein, Rubin, Petrol | Violett | ja |
@@ -55,4 +56,5 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | `REMIXTIFY_DATA` | anderes Datenverzeichnis |
 | `REMIXTIFY_AUDIO=null` | stumme Senke statt Audiogerät |
 | `REMIXTIFY_SPOTIFY` | Adresse eines nachgestellten Spotify-Servers, gilt nur zusammen mit `REMIXTIFY_TEST` |
+| `REMIXTIFY_LYRICS` | Adresse eines nachgestellten Textdienstes, ohne sie fragen Tests nichts ab |
 | `REMIXTIFY_TEST` | Fenster außerhalb des Bildschirms, ohne Fokus und Taskleiste |

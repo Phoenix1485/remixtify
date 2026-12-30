@@ -1,5 +1,18 @@
 use crate::{audio::synth::TRACKS, db::Db, model::*};
 
+const PLAYLISTS: [&str; 3] = ["Heimweg", "Küchenradio", "Nach Mitternacht"];
+
+/// Nimmt Stücke und ihre Playlists wieder heraus.
+pub fn remove(db: &Db) -> Result<(), String> {
+    db.delete_demo_playlists(&PLAYLISTS)?;
+    db.delete_source("demo")
+}
+
+/// Frühere Versionen ließen beim Ausschalten leere Playlists zurück.
+pub fn tidy(db: &Db) -> Result<(), String> {
+    if db.track_by_uri("demo:nachtfaehre")?.is_none() { db.delete_demo_playlists(&PLAYLISTS) } else { Ok(()) }
+}
+
 /// Legt die Demobibliothek an. Vorhandene Einträge behalten Favoriten und Verlauf.
 pub fn install(db: &Db) -> Result<(), String> {
     let fresh = db.track_by_uri("demo:nachtfaehre")?.is_none();
@@ -35,9 +48,9 @@ pub fn install(db: &Db) -> Result<(), String> {
     if fresh {
         let id = |key: &str| db.track_by_uri(&format!("demo:{key}")).ok().flatten().map(|t| t.id);
         let ids = |keys: &[&str]| keys.iter().filter_map(|k| id(k)).collect::<Vec<_>>();
-        db.create_playlist("Heimweg", None, &ids(&["nachtfaehre", "bokeh", "ocker", "letzte-linie"]))?;
-        db.create_playlist("Küchenradio", None, &ids(&["kiosk", "formen", "fuge", "scherbenlicht", "ocker"]))?;
-        let night = db.create_playlist("Nach Mitternacht", None, &ids(&["signalrot", "tiefdruck", "funkloch", "glashaus", "nachtfaehre"]))?;
+        db.create_playlist(PLAYLISTS[0], None, &ids(&["nachtfaehre", "bokeh", "ocker", "letzte-linie"]))?;
+        db.create_playlist(PLAYLISTS[1], None, &ids(&["kiosk", "formen", "fuge", "scherbenlicht", "ocker"]))?;
+        let night = db.create_playlist(PLAYLISTS[2], None, &ids(&["signalrot", "tiefdruck", "funkloch", "glashaus", "nachtfaehre"]))?;
         for (i, k) in ["nachtfaehre", "scherbenlicht", "ocker", "signalrot", "bokeh"].iter().enumerate() {
             if let Some(t) = id(k) {
                 db.set_liked(t, Some(now - i as i64 * 60_000))?;
@@ -53,6 +66,21 @@ pub fn install(db: &Db) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_takes_the_playlists_but_not_own_ones() {
+        let db = Db::memory().unwrap();
+        db.create_playlist("Eigene", None, &[]).unwrap();
+        for _ in 0..3 {
+            install(&db).unwrap();
+            remove(&db).unwrap();
+        }
+        db.create_playlist("Heimweg", None, &[]).unwrap();
+        tidy(&db).unwrap();
+        let l = db.library().unwrap();
+        assert!(l.tracks.is_empty());
+        assert_eq!(l.playlists.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Eigene"]);
+    }
 
     #[test]
     fn install_twice_keeps_one_copy() {

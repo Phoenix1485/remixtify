@@ -24,13 +24,13 @@ export const useRunning = (kind: string, id: string) => {
 }
 
 /** Kachel mit getrennter Play-Taste. Die Taste startet direkt und öffnet das Objekt nicht. */
-export function Card({ title, sub, art, onOpen, onPlay, onMenu, running }: { title: string; sub: string; art: ReactNode; onOpen: () => void; onPlay?: () => void; onMenu?: (e: MouseEvent) => void; running?: boolean }) {
+export function Card({ title, sub, badge, art, onOpen, onPlay, onMenu, running }: { title: string; sub: string; badge?: string; art: ReactNode; onOpen: () => void; onPlay?: () => void; onMenu?: (e: MouseEvent) => void; running?: boolean }) {
   return (
     <div className="card" onContextMenu={onMenu}>
       {art}
       <button type="button" className="stretch mt-2.5 block w-full text-left" onClick={onOpen}>
         <span className="clip block font-semibold" style={{ color: running ? 'var(--action)' : undefined }}>{title}</span>
-        <span className="sub clip block">{sub}</span>
+        <span className="sub flex min-w-0 items-center gap-1.5">{badge && <span className="tag">{badge}</span>}<span className="clip">{sub}</span></span>
       </button>
       {onPlay && (
         <button type="button" className="play-main press tile-play !h-11 !w-11" aria-label={t('{x} spielen', { x: title })} onClick={running ? player.toggle : onPlay}>

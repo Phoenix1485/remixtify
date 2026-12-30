@@ -1,5 +1,5 @@
-import { Dices, FolderPlus, Podcast, Sunset } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { Dices, FolderPlus, Podcast, Radio, Sunset } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Collage, Cover, LikedCover } from '@/components/Cover'
 import { PlayGlyph } from '@/components/glyphs'
 import { Heart } from '@/components/Transport'
@@ -14,10 +14,13 @@ import { quality } from '@/lib/theme'
 import { ticker } from '@/lib/ticker'
 import { BANDS } from '@/looks'
 import { pickFolder } from '@/shell/import'
-import { useLibraryEntries } from '@/shell/Sidebar'
-import { albumMenu, playAlbum, playlistEntries, playPlaylist, useDialog } from '@/state/actions'
+import { useLibraryEntries, useSpotifyEntries } from '@/shell/Sidebar'
+import { albumMenu, playAlbum, playlistEntries, playPlaylist, useDialog, openAlbum, openArtist, openTrack, trackMenu } from '@/state/actions'
 import { playlistTracks, primaryArtist, useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
+import { since, usePlays, useTops, type Top } from '@/state/plays'
+import { picture, renew, spotify, useSpotify } from '@/state/spotify'
+import type { Track } from '@/lib/types'
 import { player, useCurrentTrack, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { useRouteState, useUi } from '@/state/ui'
@@ -135,7 +138,7 @@ function Hero() {
   const track = useCurrentTrack()
   const playing = useSession((s) => s.playing)
   const name = useSettings((s) => s.name)
-  const { go, setOverlay } = useUi.getState()
+  const { setOverlay } = useUi.getState()
   useLevels(playing)
   const hello = t(greeting(new Date().getHours()))
   return (
@@ -146,8 +149,8 @@ function Hero() {
         <div className="mt-3 min-h-[46px]">
           {track ? (
             <>
-              <button type="button" className="clip block max-w-full text-left text-[1.3125rem] leading-7 font-bold tracking-tight hover:underline" onClick={() => go('track', String(track.id))}>{track.title}</button>
-              <button type="button" className="clip block max-w-full text-left text-soft hover:text-ink hover:underline" onClick={() => track.kind === 'music' && go('artist', primaryArtist(track.artist))}>{track.artist}</button>
+              <button type="button" className="clip block max-w-full text-left text-[1.3125rem] leading-7 font-bold tracking-tight hover:underline" onClick={() => openTrack(track)}>{track.title}</button>
+              <button type="button" className="clip block max-w-full text-left text-soft hover:text-ink hover:underline" onClick={() => openArtist(track)}>{track.artist}</button>
             </>
           ) : (
             <p className="text-soft">{t('Wähle etwas aus deiner Bibliothek oder lass dich überraschen.')}</p>
@@ -168,7 +171,17 @@ function Hero() {
 type Filter = 'all' | 'music' | 'podcasts' | 'books'
 
 function QuickTiles({ filter }: { filter: Filter }) {
-  const entries = useLibraryEntries()
+  const own = useLibraryEntries()
+  const foreign = useSpotifyEntries()
+  const connected = useSpotify((s) => s.connected)
+  const source = useSettings((s) => s.librarySource)
+  const byId = useLibrary((s) => s.byId)
+  const playlists = useLibrary((s) => s.playlists)
+  const entries = useMemo(() => {
+    const empty = new Set(playlists.filter((p) => !playlistTracks(p, byId).length).map((p) => String(p.id)))
+    const local = own.filter((e) => e.kind !== 'playlist' || !empty.has(e.id))
+    return connected ? (source === 'spotify' ? [...foreign, ...local] : [...local, ...foreign]) : local
+  }, [own, foreign, connected, source, playlists, byId])
   const recents = useSettings((s) => s.recents)
   const pins = useLibrary((s) => s.pins)
   const { go } = useUi.getState()
@@ -186,7 +199,7 @@ function QuickTiles({ filter }: { filter: Filter }) {
   return (
     <div className="quick-grid mt-4">
       {list.map((e) => (
-        <Tile key={`${e.kind}:${e.id}`} kind={e.kind} id={e.id} title={e.title} sub={e.sub} cover={e.cover} art={e.art} onOpen={() => go(e.view, e.kind === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />
+        <Tile key={`${e.view}:${e.kind}:${e.id}`} kind={e.kind} id={e.id} title={e.title} sub={e.sub} cover={e.cover} art={e.art} onOpen={() => go(e.view, e.kind === 'liked' && e.view === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />
       ))}
     </div>
   )
@@ -207,10 +220,44 @@ function Tile({ kind, id, title, sub, cover, art, onOpen, onPlay, onMenu }: { ki
   )
 }
 
+/** Zuletzt und am meisten gehört, aus beiden Quellen. */
+function Listening() {
+  const [from] = useState(() => since(90))
+  const { list } = usePlays(from)
+  const tops = useTops(list)
+  const connected = useSpotify((s) => s.connected)
+  const { playlists, albums: saved } = useSpotify()
+  const lib = useLibrary()
+  const { go } = useUi.getState()
+  const recent = useMemo(() => [...new Map((list ?? []).filter((x) => x.track.kind === 'music').map((x) => [x.track.id, x.track])).values()].slice(0, 14), [list])
+  const context = { kind: 'history', id: 'home', title: t('Zuletzt gehört') }
+  const album = (x: Top) => {
+    const local = x.seed.source === 'spotify' ? undefined : lib.albums.get(x.key)
+    return <Card key={x.key} title={x.title} sub={x.sub} art={<Cover id={x.cover} name={x.title} size={384} />} onOpen={() => openAlbum(x.seed)} onPlay={() => (local ? playAlbum(local) : void spotify.play({ context: x.key }))} />
+  }
+  const artist = (x: Top) => (
+    <Card key={x.key} title={x.title} sub={t('Interpret')} art={<Cover id={x.cover} name={x.title} size={384} round />} onOpen={() => (x.artistId ? go('spotify', `artist:${x.artistId}`) : go('artist', x.key))} onPlay={() => (x.artistId ? void spotify.play({ context: x.key }) : player.play({ kind: 'artist', id: x.key, title: x.title }, lib.artists.get(x.key)?.tracks ?? [x.seed]))} />
+  )
+  const song = (list: Track[], x: Track, i: number) => <Card key={x.id} title={x.title} sub={x.artist} art={<Cover id={x.cover} name={x.album || x.title} size={384} />} onOpen={() => openTrack(x)} onPlay={() => player.play(context, list, i)} onMenu={(e) => openMenu(e, trackMenu([x]))} />
+  const best = tops.tracks.slice(0, 14)
+  return (
+    <>
+      {recent.length > 0 && <Section title={t('Zuletzt gehört')} action={<More label={t('Verlauf')} onClick={() => go('history')} />}><div className="shelf">{recent.map((x, i) => song(recent, x, i))}</div></Section>}
+      {tops.albums.length > 0 && <Section title={t('Meistgehörte Alben')} action={tops.limited && <More label={t('Genauer mit Freigabe von Spotify')} onClick={() => void renew()} />}><div className="shelf">{tops.albums.slice(0, 14).map(album)}</div></Section>}
+      {tops.artists.length > 0 && <Section title={t('Meistgehörte Interpreten')}><div className="shelf">{tops.artists.slice(0, 14).map(artist)}</div></Section>}
+      {best.length > 0 && <Section title={t('Meistgehörte Titel')}><div className="shelf">{best.map((x, i) => song(best, x, i))}</div></Section>}
+      {connected && playlists.length > 0 && <Section title={t('Playlists von Spotify')} action={<More label={t('Alle anzeigen')} onClick={() => go('spotify')} />}><div className="shelf">{playlists.slice(0, 14).map((p) => <Card key={p.id} title={p.name} sub={p.owner?.display_name ?? t('Playlist')} art={<Cover id={picture(p.images)} name={p.name} size={384} />} onOpen={() => go('spotify', `playlist:${p.id}`)} onPlay={() => void spotify.play({ context: p.uri })} />)}</div></Section>}
+      {connected && saved.length > 0 && <Section title={t('Gespeicherte Alben von Spotify')}><div className="shelf">{saved.slice(0, 14).map((a) => <Card key={a.id} title={a.name} sub={a.artists.map((x) => x.name).join(', ')} art={<Cover id={picture(a.images)} name={a.name} size={384} />} onOpen={() => go('spotify', `album:${a.id}`)} onPlay={() => void spotify.play({ context: a.uri })} />)}</div></Section>}
+    </>
+  )
+}
+
 export default function Home() {
   const [filter, setFilter] = useRouteState<Filter>('filter', 'all')
-  const { playlists, albums, artists, byId, feeds, episodes, books, tracks, liked } = useLibrary()
+  const { playlists: all, albums, artists, byId, feeds, episodes, books, tracks, liked } = useLibrary()
+  const connected = useSpotify((s) => s.connected)
   const { go } = useUi.getState()
+  const playlists = useMemo(() => all.filter((p) => playlistTracks(p, byId).length > 0), [all, byId])
   const newest = useMemo(() => [...albums.values()].sort((a, b) => b.addedAt - a.addedAt).slice(0, 14), [albums])
   const openEpisodes = useMemo(() => episodes.filter((e) => !e.finished).sort((a, b) => Number(b.positionMs > 0) - Number(a.positionMs > 0) || (b.publishedAt ?? 0) - (a.publishedAt ?? 0)).slice(0, 12), [episodes])
   const music = filter === 'all' || filter === 'music'
@@ -218,11 +265,12 @@ export default function Home() {
     <>
       <Hero />
       <div className="mt-5"><Chips label={t('Inhalte filtern')} value={filter} onChange={(v) => setFilter(v ?? 'all')} options={[{ value: 'all', label: t('Alle') }, { value: 'music', label: t('Musik') }, { value: 'podcasts', label: t('Podcasts') }, { value: 'books', label: t('Hörbücher') }]} /></div>
-      {!tracks.length && filter !== 'podcasts' && filter !== 'books' ? (
-        <div className="mt-6"><Empty title={t('Hier beginnt deine Sammlung')} text={t('Binde einen Musikordner ein. Deine Dateien bleiben, wo sie sind.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder()}><FolderPlus size={17} aria-hidden /> {t('Musikordner einbinden')}</button></Empty></div>
+      {!tracks.length && !connected && filter !== 'podcasts' && filter !== 'books' ? (
+        <div className="mt-6"><Empty title={t('Hier beginnt deine Sammlung')} text={t('Binde einen Musikordner ein oder melde dich mit Spotify an.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder()}><FolderPlus size={17} aria-hidden /> {t('Musikordner einbinden')}</button><button type="button" className="btn press" onClick={() => go('spotify')}><Radio size={17} aria-hidden /> {t('Mit Spotify anmelden')}</button></Empty></div>
       ) : (
         <QuickTiles filter={filter} />
       )}
+      {music && <Listening />}
       {music && playlists.length > 0 && (
         <Section title={t('Deine Mixe')} action={<More label={t('Alle anzeigen')} onClick={() => go('library')} />}>
           <div className="shelf">

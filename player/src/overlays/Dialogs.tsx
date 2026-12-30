@@ -101,12 +101,16 @@ function LyricsForm({ track, close }: { track: Track; close: () => void }) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let gone = false
-    void api.lyricsSource(track.id).then((s) => !gone && setText(s), () => !gone && setText(''))
+    void (track.id < 0 ? Promise.resolve('') : api.lyricsSource(track.id)).then((s) => !gone && setText(s), () => !gone && setText(''))
     return () => {
       gone = true
     }
   }, [track.id])
-  const { error, busy, submit } = useSubmit(async () => void (await api.setLyrics(track.id, { text: text?.trim() ? text : null })), close)
+  const { error, busy, submit } = useSubmit(async () => {
+    const value = text?.trim() ? text : null
+    if (track.id < 0) await api.setOwnLyrics(track.id, track.uri, value)
+    else await api.setLyrics(track.id, { text: value })
+  }, close)
   return (
     <form onSubmit={(e) => void submit(e)}>
       <Field label={track.title} hint={t('Zeitmarken im LRC-Format, zum Beispiel [00:12.50]. Wortzeiten stehen in spitzen Klammern. Ohne Marken bleibt der Text frei scrollbar.')}>{(id) => <textarea id={id} className="field !text-[0.8125rem]" rows={12} spellCheck={false} disabled={text === null} value={text ?? ''} placeholder={'[00:12.50]'} onChange={(e) => setText(e.target.value)} />}</Field>

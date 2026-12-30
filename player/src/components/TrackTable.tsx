@@ -4,11 +4,9 @@ import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, ty
 import { clockTime, date } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import type { Track } from '@/lib/types'
-import { trackMenu } from '@/state/actions'
-import { albumId, primaryArtist } from '@/state/library'
+import { openAlbum, openArtist, trackMenu } from '@/state/actions'
 import { openMenu, useMenu } from '@/state/menu'
 import { player, useSession } from '@/state/session'
-import { useUi } from '@/state/ui'
 import { PageScroll } from '@/shell/page-scroll'
 import { Cover } from './Cover'
 import { PauseGlyph, PlayGlyph } from './glyphs'
@@ -16,7 +14,7 @@ import { Heart, Levels } from './Transport'
 import type { MenuItems } from './ui'
 import { useReorder } from './useReorder'
 
-export interface Row { key: string | number; track: Track; added?: number }
+export interface Row { key: string | number; track: Track; added?: number; badge?: string }
 
 interface Props {
   rows: Row[]
@@ -193,7 +191,6 @@ interface RowProps {
 const TrackRow = memo(
   function TrackRow({ row, index, numbered, album, added, narrow, current, playing, selected, menuOpen, tab, grip, onSelect, onPlay, onDouble, onMenu }: RowProps) {
     const { track } = row
-    const go = useUi.getState().go
     const [hover, setHover] = useState(false)
     const lead = hover ? (
       <button type="button" className="grid h-8 w-8 place-items-center rounded-full" aria-label={playing ? t('Pause') : t('{x} spielen', { x: track.title })} onClick={(e) => { e.stopPropagation(); onPlay() }} disabled={track.missing}>
@@ -233,15 +230,16 @@ const TrackRow = memo(
           <span className="min-w-0 flex-1">
             <span className="track-title clip block font-semibold">{track.title}</span>
             <span className="sub flex min-w-0 items-center gap-1.5">
+              {row.badge && <span className="tag">{row.badge}</span>}
               {track.missing && <span className="shrink-0 text-[color:var(--danger)]">{t('Datei fehlt')}</span>}
-              <button type="button" className="clip hover:text-ink hover:underline" tabIndex={-1} onClick={(e) => { e.stopPropagation(); go('artist', primaryArtist(track.artist)) }}>{track.artist}</button>
+              <button type="button" className="clip hover:text-ink hover:underline" tabIndex={-1} onClick={(e) => { e.stopPropagation(); openArtist(track) }}>{track.artist}</button>
             </span>
           </span>
         </span>
-        {album && <button type="button" tabIndex={-1} className="clip text-left text-soft hover:text-ink hover:underline" onClick={(e) => { e.stopPropagation(); go('album', albumId(track)) }}>{track.album}</button>}
+        {album && <button type="button" tabIndex={-1} className="clip text-left text-soft hover:text-ink hover:underline" onClick={(e) => { e.stopPropagation(); openAlbum(track) }}>{track.album}</button>}
         {added && <span className="text-soft">{row.added ? date(row.added) : ''}</span>}
         <span className="row-actions">
-          <Heart plain track={track} size={16} className={`row-tool ${track.likedAt ? '!opacity-100' : ''}`} />
+          {(track.source !== 'spotify' || current) && <Heart plain track={track} size={16} className={`row-tool ${track.likedAt ? '!opacity-100' : ''}`} />}
           <span className="w-11 text-right text-soft tnum">{clockTime(track.durationMs)}</span>
           <button type="button" className="icon-btn row-tool" data-keep={menuOpen} aria-label={t('Mehr zu {x}', { x: track.title })} onClick={onMenu}><MoreHorizontal size={18} aria-hidden /></button>
         </span>

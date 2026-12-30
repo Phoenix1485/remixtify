@@ -1,4 +1,4 @@
-import { Album as AlbumIcon, FolderOpen, Info, ListEnd, ListPlus, ListStart, Pin as PinIcon, PinOff, Play, Plus, Radio, Trash2, User } from 'lucide-react'
+import { Album as AlbumIcon, ExternalLink, FileText, FolderOpen, Heart, Info, ListEnd, ListPlus, ListStart, Pin as PinIcon, PinOff, Play, Plus, Radio, Trash2, User } from 'lucide-react'
 import type { MenuItems } from '@/components/ui'
 import { api, message } from '@/lib/api'
 import { count } from '@/lib/format'
@@ -6,6 +6,7 @@ import { t } from '@/lib/i18n'
 import type { Pin, Playlist, Track } from '@/lib/types'
 import { create } from 'zustand'
 import { albumId, playlistTracks, primaryArtist, useLibrary, type Album } from './library'
+import { addToPlaylist as addToSpotify, factsOf, likeTracks, useSpotify, webLink } from './spotify'
 import { player } from './session'
 import { useSettings } from './settings'
 import { toast } from './toast'
@@ -65,10 +66,49 @@ const playlistMenu = (tracks: Track[]): MenuItems => [
   ...useLibrary.getState().playlists.map((p) => ({ label: p.name, run: () => void addToPlaylist(p, tracks) })),
 ]
 
+/** Spotify-Titel führen zu Spotify-Zielen. Dateien und eigene Playlists gehören zur lokalen Bibliothek. */
+function spotifyMenu(tracks: Track[]): MenuItems {
+  const one = tracks.length === 1 ? tracks[0]! : null
+  const { playlists, me } = useSpotify.getState()
+  const own = playlists.filter((p) => p.owner?.id === me?.id)
+  return [
+    { label: t('Zur Warteschlange'), icon: <ListEnd {...I} />, run: () => player.enqueue(tracks) },
+    { label: t('Zu Lieblingssongs'), icon: <Heart {...I} />, run: () => void likeTracks(tracks) },
+    ...(own.length ? [{ label: t('Zu Playlist hinzufügen'), icon: <ListPlus {...I} />, sub: own.slice(0, 60).map((p) => ({ label: p.name, run: () => void addToSpotify(p, tracks) })) }] : []),
+    ...(one ? ([
+      'line',
+      { label: t('Zum Interpreten'), icon: <User {...I} />, run: () => openArtist(one) },
+      { label: t('Zum Album'), icon: <AlbumIcon {...I} />, run: () => openAlbum(one) },
+      { label: t('Text hinzufügen'), icon: <FileText {...I} />, run: () => useDialog.getState().open({ kind: 'lyrics', track: one }) },
+      { label: t('In Spotify öffnen'), icon: <ExternalLink {...I} />, run: () => void api.openLink(webLink(one.uri)).catch(fail) },
+    ] as MenuItems) : []),
+  ]
+}
+
+export function openArtist(track: Track) {
+  const { go } = useUi.getState()
+  if (track.source !== 'spotify') return track.kind === 'music' && go('artist', primaryArtist(track.artist))
+  const { artist } = factsOf(track)
+  if (artist) go('spotify', `artist:${artist.id}`)
+}
+
+export function openAlbum(track: Track) {
+  const { go } = useUi.getState()
+  if (track.source !== 'spotify') return go('album', albumId(track))
+  const { album } = factsOf(track)
+  if (album) go('spotify', `album:${album.id}`)
+}
+
+export function openTrack(track: Track) {
+  if (track.source === 'spotify') openAlbum(track)
+  else useUi.getState().go(track.kind === 'episode' ? 'episode' : 'track', String(track.id))
+}
+
 export function trackMenu(tracks: Track[], extra: MenuItems = []): MenuItems {
   const one = tracks.length === 1 ? tracks[0]! : null
   const { go } = useUi.getState()
   const music = one?.kind === 'music'
+  if (tracks.some((x) => x.source === 'spotify')) return [...extra, ...spotifyMenu(tracks.filter((x) => x.source === 'spotify'))]
   return [
     { label: t('Als Nächstes spielen'), icon: <ListStart {...I} />, run: () => player.enqueue(tracks, true) },
     { label: t('Zur Warteschlange'), icon: <ListEnd {...I} />, run: () => player.enqueue(tracks) },

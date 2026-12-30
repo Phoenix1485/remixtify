@@ -3,6 +3,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 macro_rules! demo_covers {
@@ -13,8 +14,23 @@ macro_rules! demo_covers {
 const DEMO: &[(&str, &[u8])] =
     demo_covers!("nachtfahrten", "linie", "mosaik", "duene", "signalrot", "wetterkarte", "bokeh", "formen");
 
+/// So viele fremde Cover bleiben im Arbeitsspeicher, genug für Titel, Warteschlange und Coverreihen.
+const GUESTS: usize = 60;
+
+struct Guest {
+    id: String,
+    url: String,
+    data: Vec<u8>,
+}
+
 pub struct Covers {
     dir: PathBuf,
+    /// Cover von Spotify. Sie landen nie auf der Platte.
+    guests: Mutex<Vec<Guest>>,
+}
+
+fn guest(id: &str) -> bool {
+    id.starts_with("gast-")
 }
 
 fn valid(id: &str) -> bool {
@@ -24,7 +40,7 @@ fn valid(id: &str) -> bool {
 impl Covers {
     pub fn new(dir: PathBuf) -> std::io::Result<Self> {
         fs::create_dir_all(&dir)?;
-        Ok(Self { dir })
+        Ok(Self { dir, guests: Mutex::default() })
     }
 
     pub fn store(&self, data: &[u8]) -> Option<String> {
@@ -37,9 +53,33 @@ impl Covers {
         Some(id)
     }
 
+    pub fn guest_id(&self, url: &str) -> Option<String> {
+        let mut list = self.guests.lock().unwrap();
+        let at = list.iter().position(|g| g.url == url)?;
+        let hit = list.remove(at);
+        let id = hit.id.clone();
+        list.push(hit);
+        Some(id)
+    }
+
+    pub fn add_guest(&self, url: &str, data: Vec<u8>) -> Option<String> {
+        image::guess_format(&data).ok()?;
+        let id: String = Sha256::digest(&data)[..12].iter().map(|b| format!("{b:02x}")).collect();
+        let id = format!("gast-{id}");
+        let mut list = self.guests.lock().unwrap();
+        list.retain(|g| g.url != url);
+        list.push(Guest { id: id.clone(), url: url.into(), data });
+        let extra = list.len().saturating_sub(GUESTS);
+        list.drain(..extra);
+        Some(id)
+    }
+
     fn original(&self, id: &str) -> Option<Vec<u8>> {
         if let Some(name) = id.strip_prefix("demo-") {
             return DEMO.iter().find(|(n, _)| *n == name).map(|(_, d)| d.to_vec());
+        }
+        if guest(id) {
+            return self.guests.lock().unwrap().iter().find(|g| g.id == id).map(|g| g.data.clone());
         }
         fs::read(self.dir.join(id)).ok()
     }
@@ -66,7 +106,9 @@ impl Covers {
         };
         let mut out = vec![];
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88).encode_image(&small.to_rgb8()).ok()?;
-        let _ = fs::write(&thumb, &out);
+        if !guest(id) {
+            let _ = fs::write(&thumb, &out);
+        }
         Some((out, "image/jpeg"))
     }
 
@@ -78,7 +120,9 @@ impl Covers {
         let (data, _) = self.get(id, Some(96)).ok_or("Cover nicht gefunden")?;
         let img = image::load_from_memory(&data).map_err(|e| e.to_string())?.to_rgb8();
         let p = palette::extract(&img);
-        db.put_palette(id, &serde_json::to_string(&p).unwrap_or_default())?;
+        if !guest(id) {
+            db.put_palette(id, &serde_json::to_string(&p).unwrap_or_default())?;
+        }
         Ok(p)
     }
 
@@ -129,6 +173,26 @@ mod tests {
         assert!(c.get("../secret", None).is_none());
         assert!(c.store(b"kein bild").is_none());
         assert!(c.prune(&[]) > 0 && c.get(&id, None).is_none());
+    }
+
+    #[test]
+    fn guest_covers_stay_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = Covers::new(dir.path().into()).unwrap();
+        let png = |v: u8| {
+            let mut out = vec![];
+            image::RgbImage::from_pixel(300, 300, image::Rgb([v, 90, 200])).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+            out
+        };
+        let id = c.add_guest("u0", png(0)).unwrap();
+        assert_eq!(c.guest_id("u0").unwrap(), id);
+        assert!(c.guest_id("fremd").is_none());
+        assert!(c.get(&id, Some(96)).is_some() && c.size() == 0);
+        assert!(c.palette(&Db::memory().unwrap(), &id).unwrap().is_some());
+        for i in 1..=GUESTS as u8 {
+            c.add_guest(&format!("u{i}"), png(i)).unwrap();
+        }
+        assert!(c.guest_id("u0").is_none() && c.get(&id, None).is_none());
     }
 
     #[test]

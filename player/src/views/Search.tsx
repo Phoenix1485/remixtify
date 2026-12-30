@@ -1,31 +1,32 @@
 import { X } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
-import { openSpotify } from '@/components/SpotifyParts'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { Collage, Cover } from '@/components/Cover'
-import { TrackTable } from '@/components/TrackTable'
+import { LoadMore, openSpotify, usePaged } from '@/components/SpotifyParts'
+import { TrackTable, type Row } from '@/components/TrackTable'
 import { Chips } from '@/components/ui'
 import { PRESETS } from '@/lib/color'
 import { count } from '@/lib/format'
 import { t } from '@/lib/i18n'
-import { playAlbum, playPlaylist } from '@/state/actions'
-import { playlistTracks, rank, score, useLibrary } from '@/state/library'
+import type { Playlist, Track } from '@/lib/types'
+import { openTrack, playAlbum, playPlaylist } from '@/state/actions'
+import { blend, useLocalBadge, useSpotifySearch, type AnyAlbum, type AnyArtist } from '@/state/find'
+import { playlistTracks, rank, score, useLibrary, type Album, type Artist } from '@/state/library'
 import { player } from '@/state/session'
-import { useSpotify } from '@/state/spotify'
 import { useSettings } from '@/state/settings'
+import { guest, picture, spotify, useSpotify, type Page, type SpTrack } from '@/state/spotify'
 import { useRoute, useRouteState, useUi } from '@/state/ui'
 import { Card, Empty, Section } from './bits'
 
 const TONES = Object.values(PRESETS)
 
 export default function Search() {
-  const connected = useSpotify((s) => s.connected)
   const route = useRoute()
   const q = ((route.state.q as string | undefined) ?? '').trim()
   const [filter, setFilter] = useRouteState('filter', 'all')
   const [genre, setGenre] = useRouteState<string | null>('genre', null)
   const lib = useLibrary()
   const { searches, set } = useSettings()
-  const { go, remember } = useUi.getState()
+  const { remember } = useUi.getState()
 
   useEffect(() => {
     if (q.length < 2) return
@@ -101,40 +102,76 @@ export default function Search() {
     )
   }
 
-  const more = connected && <button type="button" className="btn press mb-4" onClick={() => openSpotify('search', { q })}>{t('„{x}“ auf Spotify suchen', { x: q })}</button>
-  const none = Object.values(r).every((x) => !x.length)
+  return <Results key={q} q={q} own={r} filter={filter} setFilter={setFilter} />
+}
+
+type Own = { tracks: Track[]; artists: Artist[]; albums: Album[]; playlists: Playlist[]; episodes: Track[]; books: Album[] }
+interface Tile { key: string; title: string; sub: string; badge?: string; round?: boolean; cover: string | null; art?: ReactNode; open: () => void; play?: () => void; rank: number }
+
+const pickTracks = (v: { tracks: Page<SpTrack> }) => v.tracks
+
+function Results({ q, own, filter, setFilter }: { q: string; own: Own; filter: string; setFilter: (v: string) => void }) {
+  const byId = useLibrary((s) => s.byId)
+  const connected = useSpotify((s) => s.connected)
+  const badge = useLocalBadge()
+  const sp = useSpotifySearch(q)
+  const long = usePaged<SpTrack>(filter === 'tracks' && connected && q.length > 1 ? `/search?${new URLSearchParams({ q, type: 'track', limit: '10' })}` : null, pickTracks as never)
+  const { go } = useUi.getState()
+
+  const rows = useMemo<Row[]>(() => {
+    const foreign = filter === 'tracks' && long.items.length ? long.items.map(guest) : sp.tracks
+    return blend(own.tracks, foreign, q, (x) => [x.title, x.artist]).map(({ x, local }) => ({ key: x.id, track: x, badge: local ? badge : undefined }))
+  }, [own.tracks, sp.tracks, long.items, filter, q, badge])
+  const mine = (local: boolean) => (local ? badge : undefined)
+
+  const artists = blend<AnyArtist>(own.artists.map((local) => ({ local })), sp.artists.map((remote) => ({ remote })), q, (x) => [(x.local ?? x.remote)!.name, '']).map(({ x, local, rank }): Tile => x.local
+    ? { key: x.local.id, title: x.local.name, sub: count(x.local.tracks.length, 'Titel', 'Titel'), badge: mine(local), round: true, cover: x.local.cover, open: () => go('artist', x.local.id), play: () => player.play({ kind: 'artist', id: x.local.id, title: x.local.name }, x.local.tracks), rank }
+    : { key: x.remote.uri, title: x.remote.name, sub: t('Interpret'), round: true, cover: picture(x.remote.images), open: () => openSpotify(`artist:${x.remote.id}`), play: () => void spotify.play({ context: x.remote.uri }), rank })
+  const albums = blend<AnyAlbum>(own.albums.map((local) => ({ local })), sp.albums.map((remote) => ({ remote })), q, (x) => (x.local ? [x.local.title, x.local.artist] : [x.remote.name, x.remote.artists[0]?.name ?? ''])).map(({ x, local, rank }): Tile => x.local
+    ? { key: x.local.id, title: x.local.title, sub: x.local.artist, badge: mine(local), cover: x.local.cover, open: () => go('album', x.local.id), play: () => playAlbum(x.local), rank }
+    : { key: x.remote.uri, title: x.remote.name, sub: x.remote.artists.map((a) => a.name).join(', '), cover: picture(x.remote.images), open: () => openSpotify(`album:${x.remote.id}`), play: () => void spotify.play({ context: x.remote.uri }), rank })
+  const playlists: Tile[] = [
+    ...own.playlists.map((x): Tile => ({ key: String(x.id), title: x.name, sub: count(x.items.length, 'Titel', 'Titel'), badge, cover: null, art: <Collage ids={playlistTracks(x, byId).map((y) => y.track.cover)} name={x.name} size={384} />, open: () => go('playlist', String(x.id)), play: () => playPlaylist(x), rank: score(q, x.name) })),
+    ...sp.playlists.map((x, i): Tile => ({ key: x.uri, title: x.name, sub: x.owner?.display_name ?? t('Playlist'), cover: picture(x.images), open: () => openSpotify(`playlist:${x.id}`), play: () => void spotify.play({ context: x.uri }), rank: 60 - i * 6 })),
+  ]
+  const spoken = own.episodes.length + own.books.length
+  const none = !rows.length && !artists.length && !albums.length && !playlists.length && !spoken
   const show = (k: string) => filter === 'all' || filter === k
+  const play = (i: number) => player.play({ kind: 'search', id: q, title: t('Suche nach „{x}“', { x: q }) }, rows.map((x) => x.track), i)
+
+  const lead = rows[0]?.track
   const best = [
-    ...r.artists.slice(0, 1).map((x) => ({ s: score(q, x.name) + 1, title: x.name, sub: t('Interpret'), art: <Cover id={x.cover} name={x.name} round size={192} className="h-24 w-24" />, open: () => go('artist', x.id), play: () => player.play({ kind: 'artist', id: x.id, title: x.name }, x.tracks) })),
-    ...r.tracks.slice(0, 1).map((x) => ({ s: score(q, x.title, x.artist), title: x.title, sub: `${t('Titel')}, ${x.artist}`, art: <Cover id={x.cover} name={x.title} size={192} className="h-24 w-24" />, open: () => go('track', String(x.id)), play: () => player.play({ kind: 'search', id: q, title: t('Suche nach „{x}“', { x: q }) }, r.tracks, 0) })),
-    ...r.albums.slice(0, 1).map((x) => ({ s: score(q, x.title, x.artist) - 1, title: x.title, sub: `${t('Album')}, ${x.artist}`, art: <Cover id={x.cover} name={x.title} size={192} className="h-24 w-24" />, open: () => go('album', x.id), play: () => playAlbum(x) })),
-    ...r.playlists.slice(0, 1).map((x) => ({ s: score(q, x.name) - 1, title: x.name, sub: t('Playlist'), art: <Collage ids={playlistTracks(x, lib.byId).map((y) => y.track.cover)} name={x.name} className="h-24 w-24" />, open: () => go('playlist', String(x.id)), play: () => playPlaylist(x) })),
-  ].sort((a, b) => b.s - a.s)[0]
-  const top = filter === 'tracks' ? r.tracks : r.tracks.slice(0, 5)
+    artists[0] && { ...artists[0], sub: t('Interpret'), rank: score(q, artists[0].title) + 1 },
+    lead && { key: `t${lead.id}`, title: lead.title, sub: `${t('Titel')}, ${lead.artist}`, badge: rows[0]!.badge, cover: lead.cover, open: () => openTrack(lead), play: () => play(0), rank: score(q, lead.title, lead.artist) } as Tile,
+    albums[0] && { ...albums[0], sub: `${t('Album')}, ${albums[0].sub}`, rank: score(q, albums[0].title, albums[0].sub) - 1 },
+    playlists[0] && { ...playlists[0], sub: t('Playlist'), rank: score(q, playlists[0].title) - 1 },
+  ].filter((x): x is Tile => !!x).sort((a, b) => b.rank - a.rank)[0]
+  const shelf = (title: string, list: Tile[]) => list.length > 0 && <Section title={title}><div className="shelf">{list.map((x) => <Card key={x.key} title={x.title} sub={x.sub} badge={x.badge} art={x.art ?? <Cover id={x.cover} name={x.title} round={x.round} size={384} />} onOpen={x.open} onPlay={x.play} />)}</div></Section>
+  const top = filter === 'tracks' ? rows : rows.slice(0, 5)
   return (
     <div className="page-swap">
       <div className="pt-3 pb-5"><Chips label={t('Ergebnisse filtern')} value={filter} onChange={(v) => setFilter(v ?? 'all')} options={[{ value: 'all', label: t('Alle') }, { value: 'tracks', label: t('Titel') }, { value: 'artists', label: t('Interpreten') }, { value: 'albums', label: t('Alben') }, { value: 'playlists', label: t('Playlists') }, { value: 'spoken', label: t('Gesprochenes') }]} /></div>
-      {more}
-      {none && <Empty title={t('Kein Treffer für „{x}“', { x: q })} text={t('Gesucht wird in deiner Bibliothek: Titel, Interpreten, Alben, Playlists, Podcasts und Hörbücher.')} />}
+      {sp.error && <p className="sheet !py-3" role="status">{t('Spotify antwortet gerade nicht, zu sehen sind nur lokale Treffer.')} {t(sp.error)}</p>}
+      {none && (sp.busy ? <div className="skeleton h-64" aria-busy="true" /> : <Empty title={t('Kein Treffer für „{x}“', { x: q })} text={connected ? t('Gesucht wurde in deiner Bibliothek und auf Spotify.') : t('Gesucht wird in deiner Bibliothek: Titel, Interpreten, Alben, Playlists, Podcasts und Hörbücher.')} />)}
       {filter === 'all' && best && (
         <div className="grid grid-cols-1 gap-6 min-[1020px]:grid-cols-[minmax(260px,2fr)_3fr]">
           <section>
             <h2 className="h2 mb-2.5">{t('Top-Treffer')}</h2>
             <div className="relative flex h-[248px] flex-col justify-between rounded-[var(--r-l)] bg-tile p-5 hover:bg-tile-hover">
-              {best.art}
-              <button type="button" className="stretch text-left" onClick={best.open}><span className="line-clamp-2 block text-[1.75rem] leading-tight font-bold tracking-tight">{best.title}</span><span className="text-soft">{best.sub}</span></button>
-              <button type="button" className="btn btn-primary press !absolute right-5 bottom-5 z-[1]" onClick={best.play}>{t('Wiedergeben')}</button>
+              <span className="block h-24 w-24 [&_.cover]:h-full [&_.cover]:w-full">{best.art ?? <Cover id={best.cover} name={best.title} round={best.round} size={192} />}</span>
+              <button type="button" className="stretch text-left" onClick={best.open}><span className="line-clamp-2 block text-[1.75rem] leading-tight font-bold tracking-tight">{best.title}</span><span className="flex items-center gap-1.5 text-soft">{best.badge && <span className="tag">{best.badge}</span>}<span className="clip">{best.sub}</span></span></button>
+              {best.play && <button type="button" className="btn btn-primary press !absolute right-5 bottom-5 z-[1]" onClick={best.play}>{t('Wiedergeben')}</button>}
             </div>
           </section>
-          {top.length > 0 && <section className="min-w-0"><h2 className="h2 mb-2.5">{t('Titel')}</h2><TrackTable label={t('Titel')} showAlbum={false} rows={top.map((track) => ({ key: track.id, track }))} onPlay={(i) => player.play({ kind: 'search', id: q, title: t('Suche nach „{x}“', { x: q }) }, r.tracks, i)} /></section>}
+          {top.length > 0 && <section className="min-w-0"><h2 className="h2 mb-2.5">{t('Titel')}</h2><TrackTable label={t('Titel')} showAlbum={false} rows={top} onPlay={play} /></section>}
         </div>
       )}
-      {filter === 'tracks' && top.length > 0 && <TrackTable label={t('Titel')} rows={top.map((track) => ({ key: track.id, track }))} onPlay={(i) => player.play({ kind: 'search', id: q, title: t('Suche nach „{x}“', { x: q }) }, r.tracks, i)} />}
-      {show('artists') && r.artists.length > 0 && <Section title={t('Interpreten')}><div className="shelf">{r.artists.map((x) => <Card key={x.id} title={x.name} sub={count(x.tracks.length, 'Titel', 'Titel')} art={<Cover id={x.cover} name={x.name} round size={384} />} onOpen={() => go('artist', x.id)} />)}</div></Section>}
-      {show('albums') && r.albums.length > 0 && <Section title={t('Alben')}><div className="shelf">{r.albums.map((x) => <Card key={x.id} title={x.title} sub={x.artist} art={<Cover id={x.cover} name={x.title} size={384} />} onOpen={() => go('album', x.id)} onPlay={() => playAlbum(x)} />)}</div></Section>}
-      {show('playlists') && r.playlists.length > 0 && <Section title={t('Playlists')}><div className="shelf">{r.playlists.map((x) => <Card key={x.id} title={x.name} sub={count(x.items.length, 'Titel', 'Titel')} art={<Collage ids={playlistTracks(x, lib.byId).map((y) => y.track.cover)} name={x.name} size={384} />} onOpen={() => go('playlist', String(x.id))} onPlay={() => playPlaylist(x)} />)}</div></Section>}
-      {show('spoken') && r.episodes.length > 0 && <Section title={t('Folgen')}><div className="shelf">{r.episodes.map((x) => <Card key={x.id} title={x.title} sub={x.album} art={<Cover id={x.cover} name={x.album} size={384} />} onOpen={() => go('episode', String(x.id))} />)}</div></Section>}
-      {show('spoken') && r.books.length > 0 && <Section title={t('Hörbücher')}><div className="shelf">{r.books.map((x) => <Card key={x.id} title={x.title} sub={x.artist} art={<Cover id={x.cover} name={x.title} size={384} />} onOpen={() => go('book', x.id)} />)}</div></Section>}
+      {filter === 'tracks' && top.length > 0 && <><TrackTable label={t('Titel')} rows={top} onPlay={play} />{long.items.length > 0 && !long.done && long.items.length < 200 && <LoadMore onSeen={long.more} />}</>}
+      {show('artists') && shelf(t('Interpreten'), artists)}
+      {show('albums') && shelf(t('Alben'), albums)}
+      {show('playlists') && shelf(t('Playlists'), playlists)}
+      {show('spoken') && shelf(t('Folgen'), own.episodes.map((x) => ({ key: String(x.id), title: x.title, sub: x.album, cover: x.cover, open: () => go('episode', String(x.id)), rank: 0 })))}
+      {show('spoken') && shelf(t('Hörbücher'), own.books.map((x) => ({ key: x.id, title: x.title, sub: x.artist, cover: x.cover, open: () => go('book', x.id), rank: 0 })))}
     </div>
   )
 }

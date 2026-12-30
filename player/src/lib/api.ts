@@ -80,6 +80,12 @@ export const api = {
   spotifyGet: <R>(path: string) => invoke<R>('spotify_get', { path }),
   spotifyToken: () => invoke<string>('spotify_token'),
   spotifyControl: (action: string, arg: Record<string, unknown> = {}) => invoke<void>('spotify_control', { action, arg }),
+  foreignStatus: (now: { title: string; artist: string; album: string; positionMs: number; durationMs: number; playing: boolean } | null) => invoke<void>('foreign_status', { now }),
+  addSpotifyPlays: (plays: T.SpotifyPlay[]) => invoke<number>('add_spotify_plays', { plays }),
+  spotifyPlays: (from: number, to: number) => invoke<T.SpotifyPlay[]>('spotify_plays', { from, to }),
+  spotifyCover: (url: string) => invoke<string | null>('spotify_cover', { url }),
+  findLyrics: (q: { uri: string; artist: string; title: string; album: string; seconds: number; online: boolean }) => invoke<T.Lyrics | null>('find_lyrics', { q }),
+  setOwnLyrics: (id: number, uri: string, text: string | null) => invoke<void>('set_own_lyrics', { id, uri, text }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
   checkUpdate: () => invoke<void>('check_update'),
   installUpdate: () => invoke<void>('install_update'),
@@ -93,7 +99,7 @@ export interface Events {
   library: Record<string, never>
   track: T.Track
   audio: T.AudioSettings
-  settings: unknown
+  settings: { from: string; settings: unknown }
   levels: { bands: number[]; bass: number; mid: number; high: number }
   scan: { path: string; done?: number; total?: number; finished?: boolean }
   download: { trackId: number; done: number; total: number | null; finished?: boolean }
@@ -123,6 +129,8 @@ export function on<K extends keyof Events>(name: K, fn: (payload: Events[K]) => 
 const COVER_HOST = navigator.userAgent.includes('Windows') ? 'http://cover.localhost/' : 'cover://localhost/'
 
 export function coverUrl(id: string | null | undefined, size?: number): string | null {
+  // Spotify-Bilder kommen direkt von dessen Servern.
+  if (id?.startsWith('https://')) return id
   return id ? `${COVER_HOST}${id}${size ? `?s=${size}` : ''}` : null
 }
 

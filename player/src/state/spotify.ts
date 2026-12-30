@@ -1,9 +1,12 @@
 import { create } from 'zustand'
 import { api, message } from '@/lib/api'
-import { PlaybackClock } from '@/lib/clock'
+import { clock } from '@/lib/clock'
 import { t } from '@/lib/i18n'
-import type { Repeat } from '@/lib/types'
-import { external, useSession } from './session'
+import type { Repeat, Track } from '@/lib/types'
+import { endForeign, external, guestPlayer, showForeign, useSession, type External, type Foreign } from './session'
+import { useSettings } from './settings'
+import { useUi } from './ui'
+import { relay } from './relay'
 import { toast } from './toast'
 
 export interface Img { url: string; width?: number | null }
@@ -26,7 +29,6 @@ export interface Now {
   shuffle: boolean
   repeat: Repeat
   context: string | null
-  next: { uri: string; name: string; artists: string }[]
 }
 
 interface Store {
@@ -43,20 +45,22 @@ interface Store {
   albums: SpAlbum[]
   artists: SpArtist[]
   libraryError: string | null
+  /** Zählt hoch, wenn neue Wiedergaben im Verlauf liegen. */
+  heard: number
 }
 
-const EMPTY = { active: false, loading: false, problem: null, now: null, liked: false, me: null, likedTotal: 0, playlists: [], albums: [], artists: [], libraryError: null }
+const EMPTY = { active: false, loading: false, problem: null, now: null, liked: false, me: null, likedTotal: 0, playlists: [], albums: [], artists: [], libraryError: null, heard: 0 }
 export const useSpotify = create<Store>()(() => ({ connected: false, ...EMPTY }))
-export const spotifyClock = new PlaybackClock()
 
 const fail = (e: unknown) => {
   const text = message(e)
   if (/abgelaufen|nicht verbunden/.test(text)) forget()
-  toast({ text, tone: 'error' })
+  toast({ text: t(text), tone: 'error', action: text.includes('fehlt der Verbindung') ? { label: t('Freigeben'), run: () => void renew() } : undefined })
 }
 
 // Daten
 
+export const webLink = (uri: string) => `https://open.spotify.com/${uri.split(':').slice(1).join('/')}`
 export const idOf = (uri: string) => uri.split(':').pop() ?? ''
 const pathOf = (url: string) => {
   const u = new URL(url)
@@ -112,7 +116,7 @@ export async function loadLibrary() {
 // Wiedergabe über das Web Playback SDK
 
 interface SdkTrack { uri: string; name: string; duration_ms: number; artists: { name: string; uri: string }[]; album: { name: string; uri: string; images: Img[] } }
-interface SdkState { paused: boolean; position: number; duration: number; shuffle: boolean; repeat_mode: 0 | 1 | 2; context: { uri: string | null } | null; track_window: { current_track: SdkTrack | null; next_tracks: SdkTrack[] } }
+interface SdkState { paused: boolean; position: number; duration: number; shuffle: boolean; repeat_mode: 0 | 1 | 2; context: { uri: string | null; metadata?: { context_description?: string } | null } | null; track_window: { current_track: SdkTrack | null; next_tracks: SdkTrack[]; previous_tracks: SdkTrack[] } }
 interface Sdk {
   connect: () => Promise<boolean>
   disconnect: () => void
@@ -158,27 +162,143 @@ function script(): Promise<void> {
   })
 }
 
-const ref = (x: { name: string; uri: string }): Ref => ({ ...x, id: idOf(x.uri) })
+const ref = (x: { name: string; uri: string }): Ref => ({ name: x.name, uri: x.uri, id: idOf(x.uri) })
+
+// Übergabe an Player, Text und Kino
+
+interface Loose { uri: string; name: string; duration_ms: number; artists: { name: string; uri: string }[]; album?: { name: string; uri: string; images: Img[] } }
+const numbers = new Map<string, number>()
+const facts = new Map<number, Loose>()
+const pictures = new Map<string, string>()
+let queued: Loose[] = []
+let shown: SdkState | null = null
+
+/** Macht aus einem Spotify-Titel einen gewöhnlichen, damit alle Ansichten ohne Sonderwege damit arbeiten. */
+export function guest(x: Loose): Track {
+  if (!numbers.has(x.uri)) numbers.set(x.uri, -1 - numbers.size)
+  const id = numbers.get(x.uri)!
+  if (x.album || !facts.has(id)) facts.set(id, x)
+  const picture = middle(x)
+  const artist = x.artists.map((a) => a.name).join(', ')
+  return {
+    id, uri: x.uri, source: 'spotify', kind: 'music', title: x.name, artist, album: x.album?.name ?? '', albumArtist: artist, durationMs: x.duration_ms, cover: pictures.get(largest(x) ?? '') ?? (picture?.startsWith('https://') ? picture : null),
+    genre: null, year: null, trackNo: null, discNo: null, addedAt: 0, missing: false, size: 0, fingerprint: null, codec: null, bitrate: null, credits: [], chapters: [], bpm: null, bpmConfidence: null, firstBeat: null,
+    key: null, keyName: null, lufs: null, analysed: true, likedAt: null, positionMs: 0, finished: false, description: null, publishedAt: null, feedId: null,
+  }
+}
+
+const bySize = (x: Loose) => [...(x.album?.images ?? [])].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))
+const largest = (x: Loose) => bySize(x)[0]?.url
+const middle = (x: Loose) => (bySize(x).findLast((i) => (i.width ?? 0) >= 300) ?? bySize(x)[0])?.url
+
+/** Bild in Kachelgröße. */
+export const picture = (images?: Img[] | null) => {
+  const url = [...(images ?? [])].sort((a, b) => (a.width ?? 640) - (b.width ?? 640)).find((x) => (x.width ?? 640) >= 300)?.url ?? images?.[0]?.url
+  return url?.startsWith('https://') ? url : null
+}
+
+/** Verweise eines Spotify-Titels auf Interpret und Album. */
+export function factsOf(track: Track) {
+  const x = facts.get(track.id)
+  return { artist: x?.artists[0] ? ref(x.artists[0]) : null, album: x?.album?.uri ? ref(x.album) : null }
+}
+const following = (s: SdkState): Loose[] => (queued.length ? queued : s.track_window.next_tracks)
+
+let told = ''
+
+/** Discord braucht nur Titelwechsel, Pause und Sprünge, nicht jede Aktualisierung. */
+function tell(x: Foreign | null) {
+  const key = x ? `${x.track.id}|${x.playing}|${Math.round((Date.now() - x.positionMs) / 4000)}` : ''
+  if (key === told) return
+  told = key
+  void api.foreignStatus(x && { title: x.track.title, artist: x.track.artist, album: x.track.album, positionMs: x.positionMs, durationMs: x.durationMs, playing: x.playing }).catch(() => {})
+}
+
+function publish() {
+  const s = shown
+  const track = s?.track_window.current_track
+  if (!s || !track) return
+  const context = s.context?.uri ?? null
+  const { playlists, albums, artists } = useSpotify.getState()
+  const title = s.context?.metadata?.context_description || [...playlists, ...albums, ...artists].find((x) => x.uri === context)?.name || 'Spotify'
+  const x: Foreign = {
+    track: guest(track), past: (s.track_window.previous_tracks ?? []).map(guest), upcoming: following(s).map(guest), positionMs: s.position + (s.paused ? 0 : performance.now() - stamp), durationMs: s.duration,
+    playing: !s.paused, shuffle: s.shuffle, repeat: REPEAT[s.repeat_mode], context: context ? { kind: 'spotify', id: context, title } : null,
+  }
+  showForeign(spotify, x)
+  tell(x)
+  relay(x)
+}
+
+/** Lädt Cover und Warteschlange nach. Kommt inzwischen ein anderer Titel, verfällt der Rest. */
+async function enrich(uri: string) {
+  const current = () => shown?.track_window.current_track?.uri === uri && external.current === spotify
+  const fetch = async (x: Loose) => {
+    const url = largest(x)
+    if (!url) return
+    const id = await api.spotifyCover(url).catch(() => null)
+    // Das Backend hält die letzten 60 Cover. Hier bleiben weniger gemerkt, damit keine Zuordnung ins Leere zeigt.
+    pictures.delete(url)
+    if (id) pictures.set(url, id)
+    if (pictures.size > 40) pictures.delete(pictures.keys().next().value!)
+    if (current()) publish()
+  }
+  await fetch(shown!.track_window.current_track!)
+  const list = await read<{ queue: (SpTrack | null)[] }>('/me/player/queue').catch(() => null)
+  if (!current()) return
+  queued = (list?.queue ?? []).filter((x): x is SpTrack => !!x?.album).slice(0, 20)
+  publish()
+  for (const x of [...(shown!.track_window.previous_tracks ?? []), ...following(shown!).slice(0, 8)]) {
+    if (!current()) return
+    await fetch(x)
+  }
+}
+
+let stopping = false
+const REPEAT = ['off', 'all', 'one'] as const
+let stamp = 0
+
+function release() {
+  shown = null
+  queued = []
+  if (external.current !== spotify) return
+  endForeign()
+  tell(null)
+  relay(null)
+  // Ohne lokalen Titel hätte der große Player nichts zu zeigen.
+  if (useSession.getState().trackId === null && useUi.getState().stage !== 'none') useUi.getState().setStage('none')
+}
 
 function receive(s: SdkState | null) {
   const track = s?.track_window.current_track
   if (!s || !track) {
-    spotifyClock.sync(0, 0, 1, false)
-    external.current = null
+    release()
     return useSpotify.setState({ active: false, now: null, loading: false })
   }
   const before = useSpotify.getState()
-  spotifyClock.sync(s.position, s.duration, 1, !s.paused)
   const now: Now = {
     uri: track.uri, name: track.name, artists: track.artists.map(ref), album: { id: idOf(track.album.uri), name: track.album.name }, images: track.album.images,
-    durationMs: s.duration, playing: !s.paused, shuffle: s.shuffle, repeat: (['off', 'all', 'one'] as const)[s.repeat_mode], context: s.context?.uri ?? null,
-    next: s.track_window.next_tracks.map((x) => ({ uri: x.uri, name: x.name, artists: x.artists.map((a) => a.name).join(', ') })),
+    durationMs: s.duration, playing: !s.paused, shuffle: s.shuffle, repeat: REPEAT[s.repeat_mode], context: s.context?.uri ?? null,
   }
   const active = before.active || (now.playing && performance.now() - left > 1500)
-  if (active) external.current = spotify
-  useSpotify.setState({ now, active, loading: false })
-  if (before.now?.uri !== now.uri) {
-    useSpotify.setState({ liked: false })
+  const fresh = before.now?.uri !== now.uri
+  useSpotify.setState({ now, active, loading: false, ...(fresh ? { liked: false } : {}) })
+  if (active) {
+    const entering = external.current !== spotify
+    shown = s
+    stamp = performance.now()
+    if (fresh || entering) queued = []
+    publish()
+    if (fresh || entering) void enrich(now.uri)
+  }
+  if (fresh && before.now && stopping) {
+    stopping = false
+    guard(sdk?.pause())
+    useSession.setState({ timer: null })
+    toast({ text: t('Der Timer hat die Wiedergabe angehalten') })
+  }
+  if (fresh) {
+    setTimeout(() => void syncPlays(), 9000)
     void read<boolean[]>(`/me/library/contains?uris=${encodeURIComponent(now.uri)}`).then(
       ([liked]) => useSpotify.getState().now?.uri === now.uri && useSpotify.setState({ liked: !!liked }),
       () => {},
@@ -240,7 +360,7 @@ const cycle: Record<Repeat, Repeat> = { off: 'all', all: 'one', one: 'off' }
 
 export interface What { context?: string; uri?: string; uris?: string[]; shuffle?: boolean }
 
-export const spotify = {
+export const spotify: External & { play: (what: What) => Promise<void>; enqueue: (uri: string) => void } = {
   play: async ({ shuffle, ...what }: What) => {
     left = -Infinity
     // Muss noch im Klick passieren, sonst blockiert die WebView den Ton.
@@ -271,10 +391,15 @@ export const spotify = {
     const { now } = useSpotify.getState()
     if (!now) return
     const to = Math.round(Math.max(0, Math.min(ms, now.durationMs)))
-    spotifyClock.sync(to, now.durationMs, 1, now.playing)
+    clock.sync(to, now.durationMs, 1, now.playing)
     guard(sdk?.seek(to))
   },
-  nudge: (delta: number) => spotify.seek(spotifyClock.now() + delta),
+  jump: (track) => {
+    const context = useSpotify.getState().now?.context
+    // Aus den Lieblingssongs und einzelnen Titeln gibt es keinen Zusammenhang, den Spotify fortsetzen könnte.
+    const rest = [track, ...queued.map(guest)].map((x) => x.uri)
+    void spotify.play(context && /:(playlist|album):/.test(context) ? { context, uri: track.uri } : { uris: rest.slice(rest.lastIndexOf(track.uri)) })
+  },
   shuffle: () => guard(api.spotifyControl('shuffle', { on: !useSpotify.getState().now?.shuffle })),
   repeat: () => guard(api.spotifyControl('repeat', { mode: cycle[useSpotify.getState().now?.repeat ?? 'off'] })),
   like: async () => {
@@ -291,19 +416,95 @@ export const spotify = {
   },
   enqueue: (uri: string) => void api.spotifyControl('queue', { uri }).then(() => toast({ text: t('Zur Warteschlange hinzugefügt') }), fail),
   /** Lokale Musik übernimmt, Spotify verstummt. */
+  stopAtEnd: (on) => {
+    stopping = on
+  },
   leave: () => {
+    stopping = false
     left = performance.now()
     guard(sdk?.pause())
-    external.current = null
     useSpotify.setState({ active: false })
+    release()
   },
+}
+
+guestPlayer.play = (tracks, start, shuffle) => {
+  const uris = tracks.map((x) => x.uri)
+  void spotify.play({ uris: (shuffle ? uris.sort(() => Math.random() - 0.5) : uris.slice(start)).slice(0, 300), shuffle: false })
+}
+guestPlayer.enqueue = (tracks) => {
+  void (async () => {
+    for (const x of tracks) await api.spotifyControl('queue', { uri: x.uri })
+    toast({ text: t('Zur Warteschlange hinzugefügt') })
+  })().catch(fail)
+}
+guestPlayer.surprise = () => {
+  const { connected, playlists, albums } = useSpotify.getState()
+  const pool = [...playlists, ...albums]
+  if (!connected || !pool.length) return false
+  void spotify.play({ context: pool[Math.floor(Math.random() * pool.length)]!.uri, shuffle: true })
+  return true
+}
+
+export async function addToPlaylist(playlist: SpPlaylist, tracks: Track[]) {
+  try {
+    await api.spotifyControl('add', { playlist: playlist.id, uris: tracks.map((x) => x.uri) })
+    for (const k of memory.keys()) if (k.startsWith(`/playlists/${playlist.id}`)) memory.delete(k)
+    toast({ text: t('Zu „{x}“ hinzugefügt', { x: playlist.name }) })
+  } catch (e) {
+    fail(e)
+  }
+}
+
+export async function likeTracks(tracks: Track[]) {
+  try {
+    for (const x of tracks) await api.spotifyControl('like', { uri: x.uri, on: true })
+    memory.delete('/me/tracks?limit=50')
+    const { now, likedTotal } = useSpotify.getState()
+    useSpotify.setState({ likedTotal: likedTotal + tracks.length, ...(tracks.some((x) => x.uri === now?.uri) ? { liked: true } : {}) })
+    toast({ text: t('Zu Lieblingssongs hinzugefügt') })
+  } catch (e) {
+    fail(e)
+  }
+}
+
+// Verlauf
+
+/** Spotify nennt die letzten 50 Titel, auch die von anderen Geräten. Das Backend zählt jeden nur einmal. */
+export async function syncPlays() {
+  if (!useSpotify.getState().connected) return
+  try {
+    const { items } = await read<{ items: { track: SpTrack | null; played_at: string }[] }>('/me/player/recently-played?limit=50')
+    const plays = items.flatMap(({ track: x, played_at }) => {
+      const playedAt = Date.parse(played_at)
+      if (!x || !Number.isFinite(playedAt)) return []
+      const data = { uri: x.uri, name: x.name, duration_ms: x.duration_ms, artists: x.artists.map((a) => ({ name: a.name, uri: a.uri })), album: x.album && { name: x.album.name, uri: x.album.uri, images: x.album.images } }
+      return [{ uri: x.uri, playedAt, ms: x.duration_ms, data }]
+    })
+    if (await api.addSpotifyPlays(plays)) useSpotify.setState((s) => ({ heard: s.heard + 1 }))
+  } catch {
+    // Der Verlauf holt das beim nächsten Titel nach.
+  }
+}
+
+/** Holt neue Freigaben mit der gespeicherten Client-ID, Bibliothek und Verlauf bleiben. */
+export async function renew() {
+  try {
+    await api.spotifyConnect(useSettings.getState().spotifyId)
+    memory.clear()
+    useSpotify.setState((s) => ({ heard: s.heard + 1 }))
+    toast({ text: t('Mit Spotify verbunden') })
+    await loadLibrary()
+  } catch (e) {
+    fail(e)
+  }
 }
 
 function forget() {
   sdk?.disconnect()
   sdk = null
   device = null
-  external.current = null
+  release()
   memory.clear()
   useSpotify.setState({ connected: false, ...EMPTY })
 }
@@ -313,6 +514,7 @@ export async function connect(clientId: string) {
   useSpotify.setState({ connected: true, ...EMPTY })
   void start()
   void loadLibrary()
+  void syncPlays()
 }
 
 export async function disconnect() {
@@ -320,10 +522,9 @@ export async function disconnect() {
   forget()
 }
 
-/** Hält beide Quellen auseinander: Es spielt immer nur eine. */
+/** Die Lautstärke der Leiste gilt für beide Quellen. */
 export function watchSession() {
   return useSession.subscribe((s, old) => {
-    if (s.playing && !old.playing && useSpotify.getState().active) spotify.leave()
     if (s.volume !== old.volume || s.muted !== old.muted) guard(sdk?.setVolume(loudness()))
   })
 }

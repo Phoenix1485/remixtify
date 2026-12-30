@@ -146,7 +146,7 @@ export const playlistTracks = (p: Playlist, byId: Map<number, Track>) =>
 const folded = new Map<string, string>()
 
 /** Schreibweise für die Suche. Titel und Namen wiederholen sich, deshalb lohnt der Zwischenspeicher. */
-function fold(s: string): string {
+export function fold(s: string): string {
   let f = folded.get(s)
   if (f === undefined) {
     f = s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/ß/g, 'ss')

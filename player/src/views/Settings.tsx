@@ -162,6 +162,7 @@ function Texts() {
       <div className="sheet">
         <Range title={t('Schriftgröße')} value={s.lyricsSize} min={0.7} max={1.6} step={0.05} show={pct} onChange={(lyricsSize) => s.set({ lyricsSize })} />
         <Range title={t('Bewegungsstärke')} value={s.lyricsIntensity} min={0} max={1.5} step={0.05} show={pct} onChange={(lyricsIntensity) => s.set({ lyricsIntensity })} />
+        <Setting title={t('Texte online suchen')} text={t('Fehlt ein Text, fragt Remixtify die freie Datenbank LRCLIB. Gesendet werden Interpret, Titel, Album und Dauer.')}><Switch label={t('Texte online suchen')} checked={s.onlineLyrics} onChange={(onlineLyrics) => s.set({ onlineLyrics })} /></Setting>
         <Setting title={t('Übersetzung zeigen')} text={t('Eine zweite LRC-Zeile mit gleicher Zeitmarke gilt als Übersetzung.')}><Switch label={t('Übersetzung zeigen')} checked={s.lyricsTranslation} onChange={(lyricsTranslation) => s.set({ lyricsTranslation })} /></Setting>
       </div>
       <p className="sub px-1">{t('Vier Aufdeckungen, vier Bewegungen und zwei Farben ergeben 32 Kombinationen. Beide Ansichten merken sich ihre eigene.')}</p>
@@ -255,7 +256,11 @@ function Connections() {
       </div>
       <div className="sheet">
         <Setting title={t('Discord-Status')} text={state.error ?? (state.connected ? t('Verbunden. Zeigt Titel, Interpret und Restzeit, solange Musik läuft.') : t('Zeigt den laufenden Titel in deinem Discord-Profil. Standardmäßig aus.'))}><Switch label={t('Discord-Status')} checked={s.discord} onChange={(v) => void discord(v)} /></Setting>
-        <Setting title={t('Discord-Anwendungs-ID')} text={t('Aus dem Discord Developer Portal. Der Name dieser Anwendung erscheint im Status.')}><input className="field !w-[230px]" aria-label={t('Discord-Anwendungs-ID')} value={s.discordId} inputMode="numeric" placeholder={t('17 bis 20 Ziffern')} onChange={(e) => s.set({ discordId: e.target.value.trim() })} /></Setting>
+        <Setting title={t('Discord-Anwendungs-ID')} text={t('Aus dem Discord Developer Portal. Der Name dieser Anwendung erscheint im Status.')}><input className="field !w-[230px]" aria-label={t('Discord-Anwendungs-ID')} value={s.discordId} inputMode="numeric" placeholder={t('17 bis 20 Ziffern')} onChange={(e) => {
+          const discordId = e.target.value.trim()
+          s.set({ discordId })
+          if (s.discord && /^\d{17,20}$/.test(discordId)) void api.configureDiscord(discordId).catch(fail)
+        }} /></Setting>
       </div>
       <div className="sheet">
         <Setting title={t('Mini-Player im Vordergrund')}><Switch label={t('Mini-Player im Vordergrund')} checked={s.miniOnTop} onChange={(miniOnTop) => s.set({ miniOnTop })} /></Setting>
@@ -308,7 +313,7 @@ function About() {
         <h3 className="h2 mb-2">{t('Musikquellen und ihre Funktionen')}</h3>
         <table className="w-full text-left"><thead><tr className="text-[0.75rem] text-faint"><th className="py-2 font-semibold">{t('Funktion')}</th>{providers.map((p) => <th key={p.id} className="px-2 font-semibold">{t(names[p.id] ?? p.id)}</th>)}</tr></thead>
           <tbody>{caps.map(([k, label]) => <tr key={k} className="border-t border-white/10"><td className="py-2.5">{t(label)}</td>{providers.map((p) => <td key={p.id} className={p.capabilities[k] ? 'px-2 font-semibold text-action' : 'px-2 text-faint'}>{p.capabilities[k] ? t('Ja') : t('Nein')}</td>)}</tr>)}</tbody></table>
-        <p className="sub mt-3">{t('Spotify spielt über den offiziellen Player von Spotify. Die Einschränkungen folgen der Spotify Developer Policy.')}</p>
+        <p className="sub mt-3">{t('Spotify spielt über den offiziellen Player von Spotify. An dessen Ton kommt Remixtify nicht heran, deshalb gelten Equalizer und Übergänge nur für lokale Musik.')}</p>
       </div>
       <p className="sub px-1">{t('Remixtify ist unabhängig und steht in keiner Verbindung zu Spotify oder OverGlow.')}</p>
     </>

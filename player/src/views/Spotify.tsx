@@ -1,18 +1,17 @@
 import { Copy, ExternalLink, MonitorSpeaker, MoreHorizontal, Search, Unplug } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { PauseGlyph, PlayGlyph } from '@/components/glyphs'
-import { Art, contextRoute, linkItem, LoadMore, Names, openSpotify, SpCard, SpHeart, SpTracks, SpTransport, usePaged } from '@/components/SpotifyParts'
-import { SeekBar } from '@/components/Transport'
+import { Art, linkItem, LoadMore, Names, openSpotify, SpCard, SpTracks, usePaged } from '@/components/SpotifyParts'
 import { Field, Menu } from '@/components/ui'
 import { api, message } from '@/lib/api'
 import { count } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { ticker } from '@/lib/ticker'
-import { useSeek } from '@/shell/SpotifyBar'
+import { visited } from '@/state/actions'
 import { useSettings } from '@/state/settings'
-import { connect, disconnect, loadLibrary, read, remember, remembered, spotify, useSpotify, type Page, type SpAlbum, type SpArtist, type SpPlaylist, type SpTrack } from '@/state/spotify'
+import { connect, disconnect, loadLibrary, read, remember, remembered, renew, spotify, useSpotify, type Page, type SpAlbum, type SpArtist, type SpPlaylist, type SpTrack } from '@/state/spotify'
 import { toast } from '@/state/toast'
-import { useRouteState } from '@/state/ui'
+import { useUi } from '@/state/ui'
 import { Empty, Section } from './bits'
 
 const REDIRECT = 'http://127.0.0.1:8000/callback'
@@ -36,6 +35,8 @@ function useItem<T>(path: string) {
   return { data: remembered<T>(path) ?? (state.path === path ? state.data : undefined), error: state.path === path ? state.error : undefined, retry: () => setRound((x) => x + 1) }
 }
 
+const useVisit = (kind: string, id: string) => useEffect(() => visited(kind, `${kind}:${id}`), [kind, id])
+
 const Failed = ({ error, retry }: { error: unknown; retry: () => void }) => <Empty title={t('Spotify antwortet nicht wie erwartet')} text={message(error)}><button type="button" className="btn press" onClick={retry}>{t('Erneut laden')}</button></Empty>
 const Waiting = () => <div className="grid gap-2 pt-6" aria-busy="true">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-14" />)}</div>
 
@@ -47,7 +48,7 @@ export default function SpotifyView({ id }: { id: string }) {
   const [kind, key] = cut < 0 ? [id, ''] : [id.slice(0, cut), id.slice(cut + 1)]
   const page: Record<string, () => ReactNode> = {
     playlist: () => <PlaylistPage id={key} />, album: () => <AlbumPage id={key} />, artist: () => <ArtistPage id={key} />,
-    liked: () => <LikedPage />, search: () => <SearchPage />, now: () => <NowPage />, devices: () => <Devices />,
+    liked: () => <LikedPage />, devices: () => <Devices />,
   }
   return (
     <>
@@ -96,17 +97,17 @@ function Login() {
   )
 }
 
-function SearchField({ initial = '' }: { initial?: string }) {
-  const [q, setQ] = useState(initial)
+function SearchField() {
+  const [q, setQ] = useState('')
   return (
-    <form role="search" className="max-w-[480px] flex-1" onSubmit={(e) => { e.preventDefault(); if (q.trim()) openSpotify('search', { q: q.trim() }) }}>
+    <form role="search" className="max-w-[480px] flex-1" onSubmit={(e) => { e.preventDefault(); if (q.trim()) useUi.getState().go('search', undefined, { q: q.trim() }) }}>
       <label className="searchbar"><Search size={16} aria-hidden /><span className="sr">{t('Auf Spotify suchen')}</span><input value={q} placeholder={t('Auf Spotify suchen')} onChange={(e) => setQ(e.target.value)} /></label>
     </form>
   )
 }
 
 function Overview() {
-  const { me, playlists, albums, artists, likedTotal, libraryError, now } = useSpotify()
+  const { me, playlists, albums, artists, likedTotal, libraryError } = useSpotify()
   const recent = usePaged<{ track: SpTrack; played_at: string }>('/me/player/recently-played?limit=30')
   const heard = [...new Map(recent.items.map((x) => [x.track.uri, x.track])).values()].slice(0, 6)
   if (libraryError) return <Failed error={libraryError} retry={() => void loadLibrary()} />
@@ -116,7 +117,7 @@ function Overview() {
         <h1 className="h1 mr-3">{me?.display_name ? t('Musik von {x}', { x: me.display_name }) : 'Spotify'}</h1>
         <SearchField />
         <Menu trigger={<button type="button" className="icon-btn press" aria-label={t('Mehr')}><MoreHorizontal size={20} aria-hidden /></button>} items={[
-          ...(now ? [{ label: t('Aktueller Titel'), run: () => openSpotify('now') }] : []),
+          { label: t('Freigaben erneuern'), run: () => void renew() },
           { label: t('Bibliothek neu laden'), run: () => void loadLibrary() },
           { label: t('Andere Geräte'), icon: <MonitorSpeaker size={16} aria-hidden />, run: () => openSpotify('devices') },
           'line',
@@ -167,6 +168,7 @@ const pickRow = (v: Page<{ item?: SpTrack | null; track?: SpTrack | null }>): Pa
 
 function PlaylistPage({ id }: { id: string }) {
   const { data: p, error, retry } = useItem<SpPlaylist>(`/playlists/${id}`)
+  useVisit('playlist', id)
   const list = usePaged<SpTrack>(`/playlists/${id}/items?limit=50`, pickRow as never)
   if (error) return <Failed error={error} retry={retry} />
   if (!p) return <Waiting />
@@ -213,6 +215,7 @@ function LikedPage() {
 
 function AlbumPage({ id }: { id: string }) {
   const { data: a, error, retry } = useItem<SpAlbum>(`/albums/${id}`)
+  useVisit('album', id)
   const list = usePaged<SpTrack>(`/albums/${id}/tracks?limit=50`)
   if (error) return <Failed error={error} retry={retry} />
   if (!a) return <Waiting />
@@ -228,6 +231,7 @@ function AlbumPage({ id }: { id: string }) {
 
 function ArtistPage({ id }: { id: string }) {
   const { data: a, error, retry } = useItem<SpArtist>(`/artists/${id}`)
+  useVisit('artist', id)
   const list = usePaged<SpAlbum>(`/artists/${id}/albums?include_groups=album,single`)
   if (error) return <Failed error={error} retry={retry} />
   if (!a) return <Waiting />
@@ -238,52 +242,6 @@ function ArtistPage({ id }: { id: string }) {
       <More list={list} />
       <Source />
     </>
-  )
-}
-
-interface Hits { tracks?: Page<SpTrack>; albums?: Page<SpAlbum>; artists?: Page<SpArtist>; playlists?: Page<SpPlaylist> }
-const real = <T,>(p?: Page<T>) => (p?.items ?? []).filter((x): x is T => !!x)
-
-function SearchPage() {
-  const [q] = useRouteState('q', '')
-  const { data, error, retry } = useItem<Hits>(`/search?${new URLSearchParams({ q, type: 'track,album,artist,playlist', limit: '10' })}`)
-  const [tracks, albums, artists, playlists] = [real(data?.tracks), real(data?.albums), real(data?.artists), real(data?.playlists)]
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-3 pt-3 pb-3"><h1 className="h1 mr-3">{t('Suche auf Spotify')}</h1><SearchField key={q} initial={q} /></div>
-      {error ? <Failed error={error} retry={retry} /> : !data ? <Waiting /> : !tracks.length && !albums.length && !artists.length && !playlists.length ? <Empty title={t('Kein Treffer für „{x}“', { x: q })} text={t('Prüfe die Schreibweise oder suche nach etwas anderem.')} /> : (
-        <>
-          {tracks.length > 0 && <Section title={t('Titel')}><SpTracks label={t('Titel')} tracks={tracks} onPlay={(i) => void spotify.play({ uris: tracks.slice(i).map((x) => x.uri) })} /></Section>}
-          {artists.length > 0 && <Section title={t('Interpreten')}><div className="sp-grid">{artists.map((a) => <SpCard key={a.id} round title={a.name} sub={t('Interpret')} images={a.images} uri={a.uri} onOpen={() => openSpotify(`artist:${a.id}`)} />)}</div></Section>}
-          {albums.length > 0 && <Section title={t('Alben')}><div className="sp-grid">{albums.map((a) => <AlbumCard key={a.id} album={a} />)}</div></Section>}
-          {playlists.length > 0 && <Section title={t('Playlists')}><div className="sp-grid">{playlists.map((p) => <SpCard key={p.id} title={p.name} sub={p.owner?.display_name ?? t('Playlist')} images={p.images} uri={p.uri} onOpen={() => openSpotify(`playlist:${p.id}`)} />)}</div></Section>}
-        </>
-      )}
-      <Source />
-    </>
-  )
-}
-
-function NowPage() {
-  const now = useSpotify((s) => s.now)
-  const active = useSpotify((s) => s.active)
-  const source = useSeek(now?.durationMs ?? 0)
-  if (!now || !active) return <Empty title={t('Gerade spielt nichts von Spotify')} text={t('Starte einen Titel aus deiner Bibliothek.')}><button type="button" className="btn btn-primary press" onClick={() => openSpotify()}>{t('Zur Bibliothek')}</button></Empty>
-  const from = contextRoute(now.context)
-  return (
-    <div className="grid items-center gap-10 pt-6 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <Art images={now.images} name={now.album.name} size={640} className="mx-auto aspect-square w-full max-w-[min(480px,58vh)]" />
-      <div className="mx-auto w-full max-w-[520px]">
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1"><h1 className="text-[2rem] leading-tight font-bold tracking-tight text-balance">{now.name}</h1><Names artists={now.artists} className="mt-1 block text-[1.0625rem] text-soft" /><button type="button" className="clip mt-0.5 block max-w-full text-soft hover:text-ink hover:underline" onClick={() => openSpotify(`album:${now.album.id}`)}>{now.album.name}</button></div>
-          <SpHeart size={22} />
-        </div>
-        <div className="mt-6"><SeekBar source={source} /></div>
-        <div className="mt-3"><SpTransport size="l" /></div>
-        {now.next.length > 0 && <Section title={t('Als Nächstes')}>{now.next.map((x, i) => <p key={`${i}:${x.uri}`} className="py-1.5"><span className="clip block font-semibold">{x.name}</span><span className="sub clip block">{x.artists}</span></p>)}</Section>}
-        <div className="mt-5 flex flex-wrap gap-2.5">{from && <button type="button" className="btn btn-small press" onClick={() => openSpotify(from)}>{t('Zur Quelle')}</button>}<button type="button" className="btn btn-small press" onClick={() => linkItem(now.uri).run()}><ExternalLink size={14} aria-hidden /> {t('In Spotify öffnen')}</button></div>
-      </div>
-    </div>
   )
 }
 

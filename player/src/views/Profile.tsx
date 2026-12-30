@@ -4,9 +4,9 @@ import { Field, Switch } from '@/components/ui'
 import { api, message } from '@/lib/api'
 import { count, longDuration } from '@/lib/format'
 import { t } from '@/lib/i18n'
-import type { Play } from '@/lib/types'
 import { playPlaylist } from '@/state/actions'
 import { playlistTracks, useLibrary } from '@/state/library'
+import { since, usePlays } from '@/state/plays'
 import { useSettings } from '@/state/settings'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
@@ -15,10 +15,10 @@ import { Card, More, Section } from './bits'
 export default function Profile() {
   const { name, statistics, set } = useSettings()
   const { playlists, byId, liked } = useLibrary()
-  const [plays, setPlays] = useState<Play[]>([])
+  const [from] = useState(() => since(30))
+  const { list: plays, reload } = usePlays(from)
   const [draft, setDraft] = useState(name)
-  useEffect(() => void api.plays(Date.now() - 30 * 86400000, Date.now() + 1000).then(setPlays, () => {}), [])
-  const listened = useMemo(() => plays.reduce((n, p) => n + p.ms, 0), [plays])
+  const listened = useMemo(() => (plays ?? []).reduce((n, x) => n + x.play.ms, 0), [plays])
   return (
     <>
       <header className="head">
@@ -36,7 +36,7 @@ export default function Profile() {
         <section className="sheet !py-5">
           <h2 className="h2 mb-1">{t('Datenschutz')}</h2>
           <div className="setting"><span><span className="block font-semibold">{t('Hörverlauf führen')}</span><span className="sub">{t('Grundlage für Verlauf und Rückblick. Die Daten verlassen dieses Gerät nicht.')}</span></span><Switch label={t('Hörverlauf führen')} checked={statistics} onChange={(v) => { set({ statistics: v }); void api.setStatistics(v) }} /></div>
-          <div className="setting"><span><span className="block font-semibold">{t('Verlauf löschen')}</span><span className="sub">{t('Entfernt alle gespeicherten Wiedergaben endgültig.')}</span></span><ConfirmButton label={t('Löschen')} confirm={t('Wirklich löschen')} onConfirm={() => void api.clearPlays().then(() => { setPlays([]); toast({ text: t('Verlauf gelöscht') }) }, (e) => toast({ text: message(e), tone: 'error' }))} /></div>
+          <div className="setting"><span><span className="block font-semibold">{t('Verlauf löschen')}</span><span className="sub">{t('Entfernt alle gespeicherten Wiedergaben endgültig.')}</span></span><ConfirmButton label={t('Löschen')} confirm={t('Wirklich löschen')} onConfirm={() => void api.clearPlays().then(() => { reload(); toast({ text: t('Verlauf gelöscht') }) }, (e) => toast({ text: message(e), tone: 'error' }))} /></div>
         </section>
       </div>
       {playlists.length > 0 && <Section title={t('Deine Playlists')} action={<More label={t('Zur Bibliothek')} onClick={() => useUi.getState().go('library')} />}><div className="grid-cards">{playlists.map((p) => <Card key={p.id} title={p.name} sub={t('Nur auf diesem Gerät')} art={<Collage ids={playlistTracks(p, byId).map((r) => r.track.cover)} name={p.name} size={384} />} onOpen={() => useUi.getState().go('playlist', String(p.id))} onPlay={() => playPlaylist(p)} />)}</div></Section>}

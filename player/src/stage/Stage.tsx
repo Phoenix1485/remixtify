@@ -14,7 +14,7 @@ import { quality } from '@/lib/theme'
 import { ticker } from '@/lib/ticker'
 import type { Track } from '@/lib/types'
 import { lookById, LOOKS, lookName, type Look } from '@/looks'
-import { primaryArtist } from '@/state/library'
+import { openArtist } from '@/state/actions'
 import { useCurrentTrack, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { useUi } from '@/state/ui'
@@ -108,12 +108,11 @@ function Vinyl({ track, playing, visible }: { track: Track; playing: boolean; vi
 }
 
 function Meta({ track, size }: { track: Track; size: 'l' | 'm' }) {
-  const go = useUi.getState().go
   return (
     <div className="flex items-start justify-between gap-3">
       <SwapText id={track.id} className="flex-1">
         <h2 className={size === 'l' ? 'stage-title' : 'stage-title !text-[1.5rem]'}>{track.title}</h2>
-        <button type="button" className="clip mt-1 block max-w-full text-left text-[0.9375rem] text-soft hover:text-ink hover:underline" onClick={() => track.kind === 'music' && go('artist', primaryArtist(track.artist))}>{track.artist}</button>
+        <button type="button" className="clip mt-1 block max-w-full text-left text-[0.9375rem] text-soft hover:text-ink hover:underline" onClick={() => openArtist(track)}>{track.artist}</button>
       </SwapText>
       <Heart track={track} size={20} />
     </div>

@@ -6,7 +6,7 @@ export interface Credit { role: string; name: string }
 export interface Track {
   id: number
   uri: string
-  source: 'local' | 'demo' | 'feed'
+  source: 'local' | 'demo' | 'feed' | 'spotify'
   kind: Kind
   title: string
   artist: string
@@ -116,6 +116,7 @@ export interface Transition {
 
 export interface Palette { ground: string; light: string; second: string; action: string }
 export interface Play { id: number; trackId: number; startedAt: number; ms: number; context: string | null }
+export interface SpotifyPlay { uri: string; playedAt: number; ms: number; data: unknown }
 export interface Bookmark { id: number; trackId: number; positionMs: number; note: string; createdAt: number }
 export interface Device { id: string; name: string; isDefault: boolean }
 export interface Usage { appBytes: number; webviewBytes: number; processes: number; cpu: number }

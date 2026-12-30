@@ -1,9 +1,12 @@
 # Bekannte Einschränkungen
 
-**Nicht mit echten Konten geprüft**
-- Spotify: Anmeldung, Bibliothek und Wiedergabe sind gegen einen nachgestellten Dienst getestet. Das echte Web Playback SDK lädt in der App, mit einem echten Premium-Konto lief es noch nicht.
+**Echte Konten**
+- Spotify: Alle Funktionen sind gegen einen nachgestellten Dienst getestet. Mit einem echten Premium-Konto bestätigt sind Anmeldung und Wiedergabe.
 - Spotify verlangt Premium, eine eigene Client-ID und erlaubt je Client-ID höchstens fünf weitere Konten.
-- Der Mini-Player, der Discord-Status, der Equalizer, Songtexte und Kinomodi gelten nur für lokale Musik.
+- Equalizer, Effekte und Übergänge gelten nur für lokale Musik, an den Ton von Spotify kommt die App nicht heran. „Ähnliches hören“ gibt es für Spotify nicht, die Schnittstelle dafür wurde abgeschafft.
+- Der Verlauf von Spotify kennt nur die letzten 50 Titel und ihre volle Länge, nicht die gehörte Zeit. Läuft die App länger nicht, können Titel fehlen.
+- Eine Liste spielt immer nur eine Quelle am Stück. Die Szenen bewegen sich bei Spotify ruhig, aber nicht im Takt, weil der Ton geschützt ist.
+- Songtexte und Effekte zu Spotify-Titeln widersprechen der Spotify Developer Policy (III.5, III.6). Spotify kann dafür die Client-ID sperren.
 - Spotify verlangt sein Logo neben Inhalten. Die App nennt die Herkunft bisher nur als Text.
 - Discord: Der Status braucht eine eigene Anwendungs-ID und ein laufendes Discord. Geprüft sind nur Eingabe und Fehlerfall.
 
@@ -21,7 +24,7 @@
 - Die Ausgabe läuft im gemeinsamen Modus des Systems, nicht exklusiv.
 
 **Inhalte**
-- Songtexte kommen aus LRC-Dateien, Tags oder eigener Eingabe. Es gibt keine Onlinesuche, weil dafür Rechte fehlen.
+- Songtexte kommen aus LRC-Dateien, Tags, eigener Eingabe oder der freien Datenbank LRCLIB. Neue und seltene Titel fehlen dort oft. Fehlt ein Remix, erscheint der Text der Originalfassung ohne Zeitmarken.
 - Podcast-Folgen werden vor dem Abspielen vollständig geladen.
 - „Musikvideo“ zeigt ein eigenes, berechnetes Motiv. Videodateien spielt die App nicht ab.
 

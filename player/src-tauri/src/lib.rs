@@ -6,6 +6,7 @@ pub mod discord;
 pub mod lyrics;
 pub mod media;
 pub mod model;
+pub mod online;
 pub mod palette;
 pub mod perf;
 pub mod player;
@@ -39,6 +40,8 @@ pub struct App {
     pub discord: Discord,
     pub meter: perf::Meter,
     pub updates: update::Updates,
+    /// Gesetzt, solange eine fremde Quelle spielt oder pausiert.
+    pub foreign: Mutex<Option<Option<discord::Status>>>,
     pub data: PathBuf,
     pub cancel_scan: AtomicBool,
     pub minimized: AtomicBool,
@@ -54,6 +57,9 @@ impl App {
     }
 
     pub fn push_discord(&self) {
+        if let Some(s) = self.foreign.lock().unwrap().clone() {
+            return self.discord.update(s);
+        }
         let p = self.player.playback();
         let t = p.track_id.and_then(|i| self.db.track(i).ok().flatten());
         self.discord.update(t.filter(|_| p.playing).map(|t| {
@@ -135,6 +141,7 @@ pub fn run() {
             let data = std::env::var_os("REMIXTIFY_DATA").map(PathBuf::from).unwrap_or(h.path().app_local_data_dir()?);
             std::fs::create_dir_all(&data)?;
             let db = Arc::new(Db::open(&data.join("remixtify.db"))?);
+            let _ = providers::demo::tidy(&db);
             let covers = Arc::new(Covers::new(data.join("covers"))?);
             let _ = covers_slot.set(covers.clone());
 
@@ -170,6 +177,7 @@ pub fn run() {
                 }),
                 meter: Default::default(),
                 updates: Default::default(),
+                foreign: Default::default(),
                 data: data.clone(),
                 cancel_scan: Default::default(),
                 minimized: Default::default(),
@@ -204,7 +212,9 @@ pub fn run() {
             commands::preview_position, commands::palette, commands::save_settings, commands::write_file, commands::read_file,
             commands::storage, commands::clear_cache, commands::usage, commands::mini_player, commands::ready,
             commands::set_efficiency, commands::configure_discord, commands::spotify_connect, commands::spotify_disconnect,
-            commands::spotify_get, commands::spotify_token, commands::spotify_control, commands::open_link, commands::reveal_file,
+            commands::spotify_get, commands::spotify_token, commands::spotify_cover,
+            commands::foreign_status, commands::add_spotify_plays, commands::spotify_plays,
+            commands::find_lyrics, commands::set_own_lyrics, commands::spotify_control, commands::open_link, commands::reveal_file,
             commands::update_phase, commands::check_update, commands::install_update,
         ])
         .run(tauri::generate_context!())

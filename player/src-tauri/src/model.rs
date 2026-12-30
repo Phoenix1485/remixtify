@@ -130,3 +130,13 @@ pub fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
 }
+
+/// Wiedergabe laut Spotify. `data` enthält Titel, Interpreten, Album und Bildadressen.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotifyPlay {
+    pub uri: String,
+    pub played_at: i64,
+    pub ms: i64,
+    pub data: serde_json::Value,
+}

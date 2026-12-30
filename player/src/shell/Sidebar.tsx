@@ -22,7 +22,7 @@ import { pickFolder } from './import'
 const I = { size: 19, strokeWidth: 1.7, 'aria-hidden': true } as const
 type Filter = 'playlist' | 'album' | 'artist' | 'podcast' | 'book'
 
-interface Entry { kind: Filter | 'liked'; id: string; title: string; sub: string; art: ReactNode; cover: string | null; at: number; view: View; menu?: () => MenuItems; play: () => void }
+export interface Entry { kind: Filter | 'liked'; id: string; title: string; sub: string; art: ReactNode; cover: string | null; at: number; view: View; menu?: () => MenuItems; play: () => void }
 
 export function useLibraryEntries(): Entry[] {
   const { playlists, albums, artists, books, feeds, byId, liked, episodes } = useLibrary()
@@ -42,7 +42,7 @@ export function useLibraryEntries(): Entry[] {
 }
 
 /** Spotify liefert Playlists und Alben schon in der Reihenfolge des Nutzers, das Alter folgt daraus. */
-function useSpotifyEntries(): Entry[] {
+export function useSpotifyEntries(): Entry[] {
   const { playlists, albums, artists, likedTotal } = useSpotify()
   return useMemo(() => {
     const art = (images: Parameters<typeof Art>[0]['images'], name: string, round?: boolean) => <Art images={images} name={name} round={round} size={64} className="h-full w-full" />

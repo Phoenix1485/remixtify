@@ -1,5 +1,5 @@
 import { FileText, FolderPlus, FolderSync, Link2, MoreHorizontal, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Cover } from '@/components/Cover'
 import { TrackTable } from '@/components/TrackTable'
 import { Heart } from '@/components/Transport'
@@ -7,19 +7,21 @@ import { Chips, IconButton, Menu, Select } from '@/components/ui'
 import { api, message, on } from '@/lib/api'
 import { bytes, clockTime, count, date, dayLabel, longDuration, number } from '@/lib/format'
 import { t } from '@/lib/i18n'
-import type { Play, Track } from '@/lib/types'
+import type { Track } from '@/lib/types'
 import { importPaths, pickAudio, pickFile, pickFolder, saveText } from '@/shell/import'
 import { KeyTag } from '@/shell/PlayBar'
 import { trackMenu, useDialog } from '@/state/actions'
 import { albumId, primaryArtist, useLibrary } from '@/state/library'
+import { since, usePlays, type Heard } from '@/state/plays'
 import { player } from '@/state/session'
+import { syncPlays, useSpotify } from '@/state/spotify'
 import { toast } from '@/state/toast'
 import { useRouteState, useUi } from '@/state/ui'
 import { Empty, Head, PlayAll, Section } from './bits'
 import { useScan } from '@/state/scan'
 
 const fail = (e: unknown) => void toast({ text: message(e), tone: 'error' })
-const SOURCES = { local: 'Lokale Datei', demo: 'Demo Provider', feed: 'Podcast-Feed' } as const
+const SOURCES = { local: 'Lokale Datei', demo: 'Demo Provider', feed: 'Podcast-Feed', spotify: 'Spotify' } as const
 
 export function TrackView({ id }: { id: string }) {
   const x = useLibrary((s) => s.byId.get(Number(id)))
@@ -81,33 +83,25 @@ export function TrackView({ id }: { id: string }) {
 }
 
 export function History() {
-  const byId = useLibrary((s) => s.byId)
-  const [plays, setPlays] = useState<Play[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const load = useCallback(() => {
-    api.plays(Date.now() - 90 * 86400000, Date.now() + 1000).then((p) => { setPlays(p); setError(null) }, (e) => setError(message(e)))
-  }, [])
-  useEffect(() => {
-    load()
-    return on('history', load)
-  }, [load])
+  const [from] = useState(() => since(90))
+  const { list: plays, error, reload } = usePlays(from)
+  const connected = useSpotify((s) => s.connected)
+  useEffect(() => void syncPlays(), [])
   const days = useMemo(() => {
-    const m = new Map<string, { track: Track; play: Play }[]>()
-    for (const p of plays ?? []) {
-      const track = byId.get(p.trackId)
-      if (!track) continue
-      const k = dayLabel(p.startedAt)
-      m.set(k, [...(m.get(k) ?? []), { track, play: p }])
+    const m = new Map<string, Heard[]>()
+    for (const x of plays ?? []) {
+      const k = dayLabel(x.play.startedAt)
+      m.set(k, [...(m.get(k) ?? []), x])
     }
     return [...m.entries()]
-  }, [plays, byId])
+  }, [plays])
   return (
     <>
       <div className="flex items-center justify-between gap-3 pt-3 pb-5">
-        <div><h1 className="h1">{t('Verlauf')}</h1><p className="mt-1 text-soft">{t('Die letzten 90 Tage, gespeichert auf diesem Gerät.')}</p></div>
+        <div><h1 className="h1">{t('Verlauf')}</h1><p className="mt-1 text-soft">{connected ? t('Die letzten 90 Tage, lokal und von Spotify. Von anderen Geräten meldet Spotify jeweils die letzten 50 Titel.') : t('Die letzten 90 Tage, gespeichert auf diesem Gerät.')}</p></div>
         <button type="button" className="btn press" onClick={() => useUi.getState().setOverlay('recap')}>{t('Rückblick öffnen')}</button>
       </div>
-      {error && <Empty title={t('Der Verlauf ließ sich nicht laden')} text={error}><button type="button" className="btn press" onClick={load}>{t('Erneut laden')}</button></Empty>}
+      {error && <Empty title={t('Der Verlauf ließ sich nicht laden')} text={error}><button type="button" className="btn press" onClick={reload}>{t('Erneut laden')}</button></Empty>}
       {!plays && !error && <div className="skeleton h-64" />}
       {plays && !days.length && <Empty title={t('Noch nichts gehört')} text={t('Titel erscheinen hier, sobald sie mindestens fünf Sekunden liefen.')} />}
       {days.map(([day, list]) => (
