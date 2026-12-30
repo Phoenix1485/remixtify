@@ -12,7 +12,7 @@ void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position
 const PRELUDE = `#version 300 es
 precision highp float;
 out vec4 outColor;
-uniform vec2 uRes;uniform float uTime,uAlpha,uBass,uMid,uHigh,uDensity,uGlow,uProgress;
+uniform vec2 uRes;uniform float uTime,uAlpha,uBass,uMid,uHigh,uDensity,uGlow,uProgress,uBeat,uPunch;
 uniform vec3 uGround,uLight,uSecond,uAction;uniform vec4 uCover;
 #define PI 3.14159265
 #define TAU 6.2831853
@@ -34,8 +34,8 @@ return mix(c,uSecond,.4*exp(-1.8*dot(uv-vec2(.6,.25),uv-vec2(.6,.25))));}
 float stars(vec2 p,float d,float size){vec2 i=floor(p),f=fract(p)-.5;vec2 h=hash2(i);if(h.x>d)return 0.;
 vec2 o=(hash2(i+3.3)-.5)*.7;float r=length(f-o);return smoothstep(size,0.,r)*(.35+.65*h.y);}
 vec3 scene(vec2 uv,vec2 st);
-void main(){vec2 st=gl_FragCoord.xy/uRes;vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
-vec3 c=scene(uv,st);
+void main(){vec2 st=gl_FragCoord.xy/uRes;vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y*(1.-.05*uPunch);
+vec3 c=scene(uv,st)*(1.+.22*uPunch);
 c+=(hash(gl_FragCoord.xy+fract(uTime))-.5)/255.;
 outColor=vec4(clamp(c,0.,1.)*uAlpha,uAlpha);}
 `
@@ -43,7 +43,7 @@ outColor=vec4(clamp(c,0.,1.)*uAlpha,uAlpha);}
 type Uniforms = Record<string, WebGLUniformLocation | null>
 interface Program { program: WebGLProgram; u: Uniforms }
 
-const NAMES = ['uRes', 'uTime', 'uAlpha', 'uBass', 'uMid', 'uHigh', 'uDensity', 'uGlow', 'uProgress', 'uGround', 'uLight', 'uSecond', 'uAction', 'uCover']
+const NAMES = ['uRes', 'uTime', 'uAlpha', 'uBass', 'uMid', 'uHigh', 'uDensity', 'uGlow', 'uProgress', 'uBeat', 'uPunch', 'uGround', 'uLight', 'uSecond', 'uAction', 'uCover']
 
 export interface CoverRect { x: number; y: number; size: number }
 
@@ -61,7 +61,7 @@ export class SceneRenderer {
   private stop: (() => void) | null = null
   private elapsed = 0
   private rect: CoverRect = { x: 0, y: 0, size: 1 }
-  private smooth = { bass: 0, mid: 0, high: 0 }
+  private smooth = { bass: 0, mid: 0, high: 0, beat: 0 }
   private observer: ResizeObserver
   private box = { w: 1, h: 1 }
   still = false
@@ -177,7 +177,8 @@ export class SceneRenderer {
       for (let i = 0; i < 3; i++) c[i] = lerp(c[i]!, to[i]!, k)
     }
     const l = this.opts.reactive && !this.still && !q.reduced ? levels.value : ZERO
-    const a = dt ? 1 - Math.exp(-dt / 90) : 1
+    const a = dt ? 1 - Math.exp(-dt / (q.dj ? 40 : 90)) : 1
+    this.smooth.beat = Math.max(l.beat, this.smooth.beat * Math.exp(-dt / 170))
     for (const b of ['bass', 'mid', 'high'] as const) this.smooth[b] = lerp(this.smooth[b], l[b], a)
     if (this.fade < 1) this.fade = Math.min(1, this.fade + (q.reduced ? 1 : dt / 360))
     gl.viewport(0, 0, this.canvas.width, this.canvas.height)
@@ -204,6 +205,9 @@ export class SceneRenderer {
     gl.uniform1f(u.uBass!, this.smooth.bass)
     gl.uniform1f(u.uMid!, this.smooth.mid)
     gl.uniform1f(u.uHigh!, this.smooth.high)
+    gl.uniform1f(u.uBeat!, this.smooth.beat)
+    // Im DJ-Modus geht jede Szene mit: kleiner Stoß beim Schlag, dazu der Bass.
+    gl.uniform1f(u.uPunch!, q.dj ? Math.min(1, this.smooth.beat * 0.65 + this.smooth.bass * 0.45) : 0)
     gl.uniform1f(u.uDensity!, q.perf ? q.particles * 0.5 : q.particles)
     gl.uniform1f(u.uGlow!, q.glow)
     gl.uniform1f(u.uProgress!, this.progress)
@@ -230,5 +234,5 @@ export class SceneRenderer {
   }
 }
 
-const ZERO = { bass: 0, mid: 0, high: 0 }
+const ZERO = { bass: 0, mid: 0, high: 0, beat: 0 }
 const norm = (h: string) => parse(h).map((v) => v / 255) as [number, number, number]

@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import type * as T from './types'
 
 type EntryId = number
-type QueueEdit =
+export type QueueEdit =
   | { op: 'remove'; id: EntryId }
   | { op: 'move'; id: EntryId; manual: boolean; index: number }
   | { op: 'clear' }
@@ -100,7 +100,7 @@ export interface Events {
   track: T.Track
   audio: T.AudioSettings
   settings: { from: string; settings: unknown }
-  levels: { bands: number[]; bass: number; mid: number; high: number }
+  levels: { bands: number[]; bass: number; mid: number; high: number; beat: number }
   scan: { path: string; done?: number; total?: number; finished?: boolean }
   download: { trackId: number; done: number; total: number | null; finished?: boolean }
   problem: { title: string; message: string; trackId: number | null }

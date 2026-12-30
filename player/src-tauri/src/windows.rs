@@ -139,6 +139,21 @@ pub fn low_memory(w: &WebviewWindow, on: bool) {
     let _ = (w, on);
 }
 
+/// Nummer des Prozesses, in dem die WebView und damit auch ihr Ton läuft.
+pub fn on_browser_process(w: &WebviewWindow, f: impl FnOnce(u32) + Send + 'static) {
+    #[cfg(windows)]
+    {
+        let _ = w.with_webview(move |v| unsafe {
+            let mut id = 0u32;
+            if v.controller().CoreWebView2().and_then(|c| c.BrowserProcessId(&mut id)).is_ok() {
+                f(id);
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (w, f);
+}
+
 pub fn remember(w: &WebviewWindow) {
     if testing() || w.is_minimized().unwrap_or(true) || !w.is_visible().unwrap_or(false) {
         return;

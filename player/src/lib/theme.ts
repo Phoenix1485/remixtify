@@ -67,5 +67,5 @@ export function applyTheme(s: Settings, cover: Palette | null, env: Env) {
 
 export const quality = () => {
   const s = useSettings.getState()
-  return { perf: document.documentElement.dataset.perf === 'true', particles: s.particles, glow: s.glow, reduced: document.documentElement.dataset.motion === 'reduced' }
+  return { perf: document.documentElement.dataset.perf === 'true', particles: s.particles, glow: s.glow, dj: s.dj, reduced: document.documentElement.dataset.motion === 'reduced' }
 }

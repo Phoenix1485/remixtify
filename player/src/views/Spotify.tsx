@@ -110,7 +110,6 @@ function Overview() {
   const { me, playlists, albums, artists, likedTotal, libraryError } = useSpotify()
   const recent = usePaged<{ track: SpTrack; played_at: string }>('/me/player/recently-played?limit=30')
   const heard = [...new Map(recent.items.map((x) => [x.track.uri, x.track])).values()].slice(0, 6)
-  if (libraryError) return <Failed error={libraryError} retry={() => void loadLibrary()} />
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 pt-3 pb-5">
@@ -124,6 +123,7 @@ function Overview() {
           { label: t('Von Spotify abmelden'), icon: <Unplug size={16} aria-hidden />, danger: true, run: () => void disconnect().catch(oops) },
         ]} />
       </div>
+      {libraryError && <div className="sheet flex flex-wrap items-center gap-3 !py-3" role="status"><span className="flex-1">{t('Ein Teil deiner Bibliothek ließ sich nicht laden.')} <span className="text-soft">{libraryError}</span></span><button type="button" className="btn btn-small press" onClick={() => void loadLibrary()}>{t('Erneut laden')}</button><button type="button" className="btn btn-small press" onClick={() => void renew()}>{t('Freigaben erneuern')}</button></div>}
       <button type="button" className="press flex w-full max-w-[480px] items-center justify-between rounded-[var(--r-m)] bg-tile px-5 py-4 text-left hover:bg-tile-hover" onClick={() => openSpotify('liked')}><span><span className="block font-semibold">{t('Lieblingssongs')}</span><span className="sub">{songs(likedTotal)}</span></span><SpArrow /></button>
       {playlists.length > 0 && <Section title={t('Playlists')}><div className="sp-grid">{playlists.map((p) => <SpCard key={p.id} title={p.name} sub={p.owner?.display_name ?? t('Playlist')} images={p.images} uri={p.uri} onOpen={() => openSpotify(`playlist:${p.id}`)} />)}</div></Section>}
       {heard.length > 0 && <Section title={t('Zuletzt gehört')}><SpTracks label={t('Zuletzt gehört')} tracks={heard} onPlay={(i) => void spotify.play({ uris: heard.slice(i).map((x) => x.uri) })} /></Section>}

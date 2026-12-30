@@ -29,7 +29,7 @@ export function followMain(): () => void {
   const order = (o: Order) => void emit('foreign-order', o)
   const remote: External = {
     toggle: () => order({ name: 'toggle' }), next: () => order({ name: 'next' }), previous: () => order({ name: 'previous' }), shuffle: () => order({ name: 'shuffle' }), repeat: () => order({ name: 'repeat' }),
-    like: () => order({ name: 'like' }), seek: (ms) => order({ name: 'seek', ms }), jump: () => {}, leave: () => {}, stopAtEnd: () => {},
+    like: () => order({ name: 'like' }), seek: (ms) => order({ name: 'seek', ms }), jump: () => {}, leave: () => {}, stopAtEnd: () => {}, edit: () => {},
   }
   const off = listen<typeof last>('foreign', ({ payload: { foreign, at } }) => {
     if (foreign) showForeign(remote, { ...foreign, positionMs: foreign.positionMs + (foreign.playing ? Date.now() - at : 0) })

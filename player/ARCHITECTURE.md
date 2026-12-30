@@ -73,7 +73,9 @@ Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/polic
 
 **Cover.** `Covers::add_guest` hält die letzten 60 Spotify-Cover im Arbeitsspeicher. So können Farben und Szenen damit rechnen, auf der Platte landet nichts.
 
-**Bewegung.** Der Ton von Spotify ist geschützt und wird nicht gemessen. `levels.ts` bewegt die Szenen dort mit einer ruhigen Welle aus der Titelzeit, nicht im Takt.
+**Bewegung und DJ-Modus.** `audio/loopback.rs` misst über die Prozessaufnahme von Windows den Ton der eigenen WebView, nur solange Spotify spielt und eine sichtbare Ansicht Pegel braucht. Andere Programme sind nicht enthalten, gespeichert wird nichts. `spectrum.rs` berechnet daraus Bänder, Bass und Schläge, für lokale Musik aus dem eigenen Signal. Der DJ-Modus zeichnet damit `DjBackdrop` und gibt allen Szenen über `uPunch` einen Stoß. Lässt sich nichts messen, bewegt eine ruhige Welle die Szenen.
+
+**Player rechts.** `SidePlayer` ersetzt ab 1100 Pixeln Breite die untere Leiste. Die Reihenfolge der Spotify-Warteschlange kennt keine Schnittstelle, deshalb übergibt `takePlan` sie beim nächsten Titelwechsel als neue Liste.
 
 **Verlauf und Meistgehörtes.** `syncPlays` übernimmt die letzten 50 Wiedergaben von Spotify in die Tabelle `spotify_plays`, beim Start, nach jedem Titel und alle zehn Minuten. `state/plays.ts` legt sie mit den lokalen zusammen. Meistgehörtes kommt von Spotify (`/me/top`), ohne diese Freigabe aus dem Verlauf. Abmelden löscht die Einträge.
 

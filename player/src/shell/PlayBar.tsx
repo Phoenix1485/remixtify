@@ -18,6 +18,7 @@ import { useSettings } from '@/state/settings'
 import { useSpotify } from '@/state/spotify'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
+import { DjButton, DockButton } from './Extras'
 import { SpotifyBar } from './SpotifyBar'
 
 const I = { size: 19, strokeWidth: 1.7, 'aria-hidden': true } as const
@@ -188,6 +189,8 @@ function LocalBar({ narrow, covered }: { narrow: boolean; covered: boolean }) {
         <IconButton label={t('Songtext')} keys="L" disabled={!track} onClick={() => setStage('lyrics')}><MicVocal {...I} /></IconButton>
         <IconButton label={t('Warteschlange')} keys="Q" aria-pressed={panel === 'queue'} onClick={() => setPanel(panel === 'queue' ? null : 'queue')}><ListMusic {...I} /></IconButton>
         <Devices />
+        <DjButton />
+        <DockButton />
         <IconButton label={t('Mini-Player')} className="max-[1180px]:!hidden" onClick={() => void api.miniPlayer(true, miniOnTop, miniSquare).catch((e) => toast({ text: message(e), tone: 'error' }))}><PictureInPicture2 {...I} /></IconButton>
         <Volume className="w-[124px] max-[1180px]:w-[36px] max-[1180px]:[&_.slider]:hidden" />
         <Menu side="top" trigger={<button type="button" className="icon-btn press" aria-label={t('Mehr')}><MoreHorizontal size={20} aria-hidden /></button>} items={more} />

@@ -14,7 +14,7 @@ import { playlistTracks, score, useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
 import { player, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
-import { spotify, useSpotify } from '@/state/spotify'
+import { picture, spotify, useSpotify } from '@/state/spotify'
 import { useRoute, useUi, type View } from '@/state/ui'
 import type { MenuItems } from '@/components/ui'
 import { pickFolder } from './import'
@@ -22,7 +22,7 @@ import { pickFolder } from './import'
 const I = { size: 19, strokeWidth: 1.7, 'aria-hidden': true } as const
 type Filter = 'playlist' | 'album' | 'artist' | 'podcast' | 'book'
 
-export interface Entry { kind: Filter | 'liked'; id: string; title: string; sub: string; art: ReactNode; cover: string | null; at: number; view: View; menu?: () => MenuItems; play: () => void }
+export interface Entry { kind: Filter | 'liked'; id: string; title: string; sub: string; art: ReactNode; cover: string | null; picture?: string | null; at: number; view: View; menu?: () => MenuItems; play: () => void }
 
 export function useLibraryEntries(): Entry[] {
   const { playlists, albums, artists, books, feeds, byId, liked, episodes } = useLibrary()
@@ -50,7 +50,7 @@ export function useSpotifyEntries(): Entry[] {
     const out: Entry[] = [{ ...base, kind: 'liked', id: 'liked', title: t('Lieblingssongs'), sub: count(likedTotal, 'Titel', 'Titel'), art: art(null, '♥'), at: Infinity, play: () => useUi.getState().go('spotify', 'liked') }]
     let at = 0
     const add = (kind: Filter, x: { id: string; uri: string; name: string; images?: Parameters<typeof Art>[0]['images'] }, sub: string) =>
-      out.push({ ...base, kind, id: `${kind}:${x.id}`, title: x.name, sub, art: art(x.images, x.name, kind === 'artist'), at: at--, menu: () => [linkItem(x.uri)], play: () => void spotify.play({ context: x.uri }) })
+      out.push({ ...base, kind, id: `${kind}:${x.id}`, title: x.name, sub, picture: picture(x.images), art: art(x.images, x.name, kind === 'artist'), at: at--, menu: () => [linkItem(x.uri)], play: () => void spotify.play({ context: x.uri }) })
     for (const p of playlists) add('playlist', p, [t('Playlist'), p.owner?.display_name].filter(Boolean).join(', '))
     for (const a of albums) add('album', a, `${a.album_type === 'single' ? t('Single') : t('Album')}, ${a.artists[0]?.name ?? ''}`)
     for (const a of artists) add('artist', a, t('Interpret'))
@@ -87,6 +87,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
   const own = useLibraryEntries()
   const foreign = useSpotifyEntries()
   const connected = useSpotify((s) => s.connected)
+  const libraryError = useSpotify((s) => s.libraryError)
   const source = useSettings((s) => s.librarySource)
   const remote = connected && source === 'spotify'
   const entries = remote ? foreign : own
@@ -177,6 +178,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           )
           return collapsed ? <Hint label={e.title} side="right">{row}</Hint> : row
         }} />
+        {remote && libraryError && !collapsed && <button type="button" className="sub mx-4 my-2 block text-left hover:text-ink hover:underline" onClick={() => go('spotify')}>{t('Ein Teil deiner Bibliothek ließ sich nicht laden.')} {t('Details')}</button>}
         {!list.length && !collapsed && <p className="sub px-5 py-3">{query || filter ? t('Nichts gefunden. Ändere Filter oder Suchbegriff.') : t('Noch leer. Über das Plus nimmst du Musik auf.')}</p>}
       </div>
       <div className="py-2"><NavRow view="settings" icon={<Settings2 {...I} />} label={t('Einstellungen')} collapsed={collapsed} /></div>

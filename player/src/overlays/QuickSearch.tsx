@@ -1,75 +1,109 @@
-import { Search, X } from 'lucide-react'
+import { AudioWaveform, BookOpen, Clock, CornerDownLeft, Dices, Folder, Heart, LibraryBig, MicVocal, MonitorPlay, Palette as PaletteIcon, PanelBottom, PanelRight, PictureInPicture2, Podcast, Search, Settings2, Sunset, X, type LucideIcon } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Collage, Cover, LikedCover } from '@/components/Cover'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Cover } from '@/components/Cover'
+import { PlayGlyph } from '@/components/glyphs'
+import { api } from '@/lib/api'
+import { clockTime, count } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import type { Track } from '@/lib/types'
-import { playlistTracks, rank, useLibrary } from '@/state/library'
 import { useSpotifyEntries } from '@/shell/Sidebar'
+import { openAlbum, playAlbum, playPlaylist } from '@/state/actions'
 import { blend, useLocalBadge, useSpotifySearch } from '@/state/find'
-import { player } from '@/state/session'
-import { picture } from '@/state/spotify'
+import { playlistTracks, rank, score, useLibrary, type Album } from '@/state/library'
+import { since, usePlays } from '@/state/plays'
+import { player, useCurrentTrack } from '@/state/session'
 import { useSettings } from '@/state/settings'
+import { picture, spotify } from '@/state/spotify'
 import { useUi, type View } from '@/state/ui'
 
-interface Hit { key: string; title: string; sub: string; badge?: string; art: ReactNode; run: () => void; queue?: Track[] }
+interface Hit { key: string; title: string; sub: string; badge?: string; cover?: string | null; round?: boolean; icon?: LucideIcon; keys?: string; detail?: string; run: () => void; play?: () => void; queue?: Track[] }
+interface Group { title: string; hits: Hit[] }
 
-const VIEWS: [View, string][] = [['liked', 'Lieblingssongs'], ['history', 'Verlauf'], ['local', 'Lokale Dateien'], ['themes', 'Designs'], ['settings', 'Einstellungen'], ['podcasts', 'Podcasts'], ['books', 'Hörbücher'], ['library', 'Bibliothek']]
+const VIEWS: [View, string, LucideIcon][] = [['liked', 'Lieblingssongs', Heart], ['history', 'Verlauf', Clock], ['local', 'Lokale Dateien', Folder], ['themes', 'Designs', PaletteIcon], ['settings', 'Einstellungen', Settings2], ['podcasts', 'Podcasts', Podcast], ['books', 'Hörbücher', BookOpen], ['library', 'Bibliothek', LibraryBig]]
 
-function useHits(q: string): Hit[] {
+function useActions(): Hit[] {
+  const { dj, playerDock, miniOnTop, miniSquare } = useSettings()
+  const track = useCurrentTrack()
+  const set = useSettings.getState().set
+  const { setStage, setOverlay } = useUi.getState()
+  const item = (key: string, title: string, sub: string, icon: LucideIcon, run: () => void, keys?: string): Hit => ({ key: `x${key}`, title, sub, icon, run, keys })
+  return [
+    item('dj', dj ? t('DJ-Modus ausschalten') : t('DJ-Modus einschalten'), t('Hintergrund im Takt'), AudioWaveform, () => set({ dj: !dj })),
+    item('dock', playerDock === 'right' ? t('Player nach unten') : t('Player nach rechts'), t('Position des Players'), playerDock === 'right' ? PanelBottom : PanelRight, () => set({ playerDock: playerDock === 'right' ? 'bottom' : 'right' })),
+    ...(track ? [
+      item('cinema', t('Kinomodus'), track.title, MonitorPlay, () => setStage('cinema'), 'F'),
+      item('lyrics', t('Songtext'), track.title, MicVocal, () => setStage('lyrics'), 'L'),
+    ] : []),
+    item('surprise', t('Überrasch mich'), t('Zufällige Musik starten'), Dices, player.surprise),
+    item('mini', t('Mini-Player'), t('Kleines Fenster öffnen'), PictureInPicture2, () => void api.miniPlayer(true, miniOnTop, miniSquare)),
+    item('recap', t('Rückblick'), t('Dein Hören in Zahlen'), Sunset, () => setOverlay('recap')),
+  ]
+}
+
+function useGroups(q: string): Group[] {
   const lib = useLibrary()
   const sp = useSpotifySearch(q)
   const badge = useLocalBadge()
-  const foreign = useSpotifyEntries()
+  const entries = useSpotifyEntries()
   const recents = useSettings((s) => s.recents)
-  return useMemo(() => {
+  const [from] = useState(() => since(14))
+  const { list } = usePlays(from)
+  const actions = useActions()
+  const groups = useMemo<Group[]>(() => {
     const { go } = useUi.getState()
-    const art = 'h-[34px] w-[34px]'
-    const track = (x: Track): Hit => ({
-      key: `t${x.id}`, title: x.title, sub: `${x.kind === 'music' ? t('Titel') : x.kind === 'episode' ? t('Folge') : t('Kapitel')}, ${x.artist}`, art: <Cover id={x.cover} name={x.title} className={art} />,
-      run: () => player.play({ kind: 'search', id: q, title: t('Suche') }, [x], 0), queue: [x],
-    })
-    const album = (id: string): Hit | null => {
-      const a = lib.albums.get(id) ?? lib.books.get(id)
-      return a ? { key: `a${id}`, title: a.title, sub: `${a.type === 'book' ? t('Hörbuch') : t('Album')}, ${a.artist}`, art: <Cover id={a.cover} name={a.title} className={art} />, run: () => go(a.type === 'book' ? 'book' : 'album', id), queue: a.tracks } : null
+    const context = { kind: 'search', id: q, title: t('Suche') }
+    const track = (x: Track, local: boolean): Hit => ({ key: `t${x.id}`, title: x.title, sub: x.artist, badge: local ? badge : undefined, cover: x.cover, detail: [x.album, clockTime(x.durationMs)].filter(Boolean).join(', '), run: () => player.play(context, [x], 0), queue: [x] })
+    const album = (a: Album): Hit => ({ key: `a${a.id}`, title: a.title, sub: a.artist, badge, cover: a.cover, detail: count(a.tracks.length, 'Titel', 'Titel'), run: () => go(a.type === 'book' ? 'book' : 'album', a.id), play: () => playAlbum(a), queue: a.tracks })
+    const page = ([view, name, icon]: (typeof VIEWS)[number]): Hit => ({ key: `v${view}`, title: t(name), sub: t('Ansicht'), icon, run: () => go(view) })
+    if (!q.trim()) {
+      const heard = [...new Map((list ?? []).map((x) => [x.track.id, x.track])).values()].slice(0, 5)
+      const opened = recents.flatMap((r): Hit[] => {
+        const own = lib.albums.get(r.id) ?? lib.books.get(r.id)
+        if (own) return [album(own)]
+        const e = entries.find((x) => x.kind === r.kind && x.id === r.id)
+        return e ? [{ key: `s${e.id}`, title: e.title, sub: e.sub, cover: e.picture, round: e.kind === 'artist', run: () => go('spotify', e.id), play: e.play }] : []
+      }).slice(0, 4)
+      return [
+        { title: t('Zuletzt gehört'), hits: heard.map((x) => track(x, false)) },
+        { title: t('Zuletzt geöffnet'), hits: opened },
+        { title: t('Aktionen'), hits: actions },
+      ]
     }
-    const artist = (id: string): Hit | null => {
-      const a = lib.artists.get(id)
-      return a ? { key: `r${id}`, title: a.name, sub: t('Interpret'), art: <Cover id={a.cover} name={a.name} round className={art} />, run: () => go('artist', id), queue: a.tracks } : null
-    }
-    const playlist = (id: string): Hit | null => {
-      const p = lib.playlists.find((x) => String(x.id) === id)
-      if (!p) return null
-      const rows = playlistTracks(p, lib.byId).map((r) => r.track)
-      return { key: `p${id}`, title: p.name, sub: t('Playlist'), art: <Collage ids={rows.map((r) => r.cover)} name={p.name} className={art} />, run: () => go('playlist', id), queue: rows }
-    }
-    const feed = (id: string): Hit | null => {
-      const f = lib.feeds.find((x) => String(x.id) === id)
-      return f ? { key: `f${id}`, title: f.title, sub: t('Podcast'), art: <Cover id={f.cover} name={f.title} className={art} />, run: () => go('feed', id) } : null
-    }
-    const by: Record<string, (id: string) => Hit | null> = { album, book: album, artist, playlist, podcast: feed }
-    // Zuletzt geöffnete Spotify-Ziele tragen ihre Art in der Nummer.
-    const remote = (kind: string, id: string): Hit | null => {
-      const e = foreign.find((x) => x.kind === kind && x.id === id)
-      return e ? { key: `s${id}`, title: e.title, sub: e.sub, art: <span className={`block ${art}`}>{e.art}</span>, run: () => go('spotify', id) } : null
-    }
-    if (!q.trim()) return recents.flatMap((r) => by[r.kind]?.(r.id) ?? remote(r.kind, r.id) ?? []).slice(0, 8)
-    const mark = (h: Hit): Hit => (badge ? { ...h, badge } : h)
-    const some = <T,>(xs: (T | null)[]) => xs.filter((x): x is T => x !== null)
-    const pages = rank(VIEWS, q, (v) => [t(v[1])], 2).map(([view, name]): Hit => ({ key: `v${view}`, title: t(name), sub: t('Ansicht'), art: view === 'liked' ? <LikedCover className={art} /> : <span className="cover grid h-[34px] w-[34px] place-items-center"><Search size={15} aria-hidden /></span>, run: () => go(view) }))
-    return [
-      ...blend(rank(lib.music, q, (x) => [x.title, x.artist, x.album], 5), sp.tracks.slice(0, 6), q, (x) => [x.title, x.artist]).slice(0, 7).map(({ x, local }) => (local ? mark(track(x)) : track(x))),
-      ...some(rank(lib.artists.values(), q, (x) => [x.name], 2).map((x) => artist(x.id))).map(mark),
-      ...sp.artists.slice(0, 2).map((x): Hit => ({ key: x.uri, title: x.name, sub: t('Interpret'), art: <Cover id={picture(x.images)} name={x.name} round className={art} />, run: () => go('spotify', `artist:${x.id}`) })),
-      ...some(rank(lib.albums.values(), q, (x) => [x.title, x.artist], 3).map((x) => album(x.id))).map(mark),
-      ...sp.albums.slice(0, 3).map((x): Hit => ({ key: x.uri, title: x.name, sub: `${t('Album')}, ${x.artists[0]?.name ?? ''}`, art: <Cover id={picture(x.images)} name={x.name} className={art} />, run: () => go('spotify', `album:${x.id}`) })),
-      ...some(rank(lib.playlists, q, (x) => [x.name], 3).map((x) => playlist(String(x.id)))),
-      ...some(rank(lib.feeds, q, (x) => [x.title, x.author], 2).map((x) => feed(String(x.id)))),
-      ...rank(lib.episodes, q, (x) => [x.title, x.album], 2).map(track),
-      ...some(rank(lib.books.values(), q, (x) => [x.title, x.artist], 2).map((x) => album(x.id))),
-      ...pages,
+    const songs = blend(rank(lib.music, q, (x) => [x.title, x.artist, x.album], 6), sp.tracks, q, (x) => [x.title, x.artist]).slice(0, 6).map(({ x, local }) => track(x, local))
+    const artists: Hit[] = [
+      ...rank(lib.artists.values(), q, (x) => [x.name], 2).map((x): Hit => ({ key: `r${x.id}`, title: x.name, sub: count(x.tracks.length, 'Titel', 'Titel'), badge, cover: x.cover, round: true, run: () => go('artist', x.id), play: () => player.play({ kind: 'artist', id: x.id, title: x.name }, x.tracks), queue: x.tracks })),
+      ...sp.artists.slice(0, 3).map((x): Hit => ({ key: x.uri, title: x.name, sub: t('Interpret'), cover: picture(x.images), round: true, run: () => go('spotify', `artist:${x.id}`), play: () => void spotify.play({ context: x.uri }) })),
+    ].slice(0, 3)
+    const albums = [
+      ...rank(lib.albums.values(), q, (x) => [x.title, x.artist], 2).map(album),
+      ...sp.albums.slice(0, 3).map((x): Hit => ({ key: x.uri, title: x.name, sub: x.artists.map((a) => a.name).join(', '), cover: picture(x.images), detail: [x.release_date?.slice(0, 4), x.total_tracks && count(x.total_tracks, 'Titel', 'Titel')].filter(Boolean).join(', '), run: () => go('spotify', `album:${x.id}`), play: () => void spotify.play({ context: x.uri }) })),
+    ].slice(0, 4)
+    const playlists = [
+      ...rank(lib.playlists, q, (x) => [x.name], 2).map((x): Hit => {
+        const rows = playlistTracks(x, lib.byId).map((r) => r.track)
+        return { key: `p${x.id}`, title: x.name, sub: count(rows.length, 'Titel', 'Titel'), badge, cover: rows[0]?.cover ?? null, run: () => go('playlist', String(x.id)), play: () => playPlaylist(x), queue: rows }
+      }),
+      ...sp.playlists.slice(0, 3).map((x): Hit => ({ key: x.uri, title: x.name, sub: x.owner?.display_name ?? t('Playlist'), cover: picture(x.images), run: () => go('spotify', `playlist:${x.id}`), play: () => void spotify.play({ context: x.uri }) })),
+    ].slice(0, 3)
+    const spoken = [
+      ...rank(lib.feeds, q, (x) => [x.title, x.author], 2).map((f): Hit => ({ key: `f${f.id}`, title: f.title, sub: t('Podcast'), cover: f.cover, run: () => go('feed', String(f.id)) })),
+      ...rank(lib.episodes, q, (x) => [x.title, x.album], 2).map((x) => track(x, true)),
+      ...rank(lib.books.values(), q, (x) => [x.title, x.artist], 2).map(album),
     ]
-  }, [lib, q, recents, sp.tracks, sp.artists, sp.albums, badge, foreign])
+    // Passt ein Interpret genau, steht seine Gruppe vor den Titeln.
+    const named = artists[0] && score(q, artists[0].title) >= 100
+    const first: Group[] = [{ title: t('Titel'), hits: songs }, { title: t('Interpreten'), hits: artists }]
+    return [
+      ...(named ? first.reverse() : first),
+      { title: t('Alben'), hits: albums },
+      { title: t('Playlists'), hits: playlists },
+      { title: t('Gesprochenes'), hits: spoken },
+      { title: t('Aktionen'), hits: [...rank(actions, q, (x) => [x.title], 3), ...rank(VIEWS, q, (v) => [t(v[1])], 2).map(page)] },
+      { title: t('Mehr'), hits: [{ key: 'all', title: t('Alle Ergebnisse für „{x}“', { x: q.trim() }), sub: t('Suche öffnen'), icon: Search, run: () => go('search', undefined, { q: q.trim() }) }] },
+    ]
+  }, [lib, q, recents, sp.tracks, sp.artists, sp.albums, sp.playlists, badge, entries, list, actions])
+  return groups.filter((g) => g.hits.length)
 }
 
 export function QuickSearch() {
@@ -91,67 +125,98 @@ export function QuickSearch() {
   )
 }
 
+function Mark({ hit, className }: { hit: Hit; className: string }) {
+  const Icon = hit.icon
+  return Icon ? <span className={`quick-icon ${className}`}><Icon size={className.includes('h-10') ? 18 : 40} strokeWidth={1.7} aria-hidden /></span> : <Cover id={hit.cover} name={hit.title} round={hit.round} size={className.includes('h-10') ? 96 : 384} className={className} />
+}
+
 function Palette({ close }: { close: () => void }) {
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
-  const hits = useHits(q)
+  const groups = useGroups(q)
+  const rows = groups.flatMap((g) => g.hits)
   const list = useRef<HTMLDivElement>(null)
-  const all: Hit | null = q.trim()
-    ? { key: 'all', title: t('Alle Ergebnisse für „{x}“', { x: q.trim() }), sub: t('Suche öffnen'), art: <span className="cover grid h-[34px] w-[34px] place-items-center"><Search size={16} aria-hidden /></span>, run: () => useUi.getState().go('search', undefined, { q: q.trim() }) }
-    : null
-  const rows = all ? [...hits, all] : hits
+  const index = Math.min(at, rows.length - 1)
+  const chosen = rows[index]
+  // Der Zeiger wählt erst nach einer echten Bewegung, sonst springt die Auswahl beim Nachladen unter ihn.
+  const moved = useRef(false)
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [at])
-  const run = (h: Hit) => {
+  }, [index])
+  const run = (f: () => void) => {
     close()
-    h.run()
+    f()
   }
+  const enqueue = (h: Hit) => h.queue && run(() => player.enqueue(h.queue!))
+  let n = -1
   return (
     <>
-      <div className="searchbar !flex-none">
-        <Search size={17} aria-hidden />
+      <div className="quick-field">
+        <Search size={20} aria-hidden />
         <input
           autoFocus
           role="combobox"
           aria-expanded
           aria-controls="quick-list"
-          aria-activedescendant={rows[at] ? `quick-${at}` : undefined}
+          aria-activedescendant={chosen ? `quick-${index}` : undefined}
           aria-label={t('Schnellsuche')}
           placeholder={t('Was möchtest du hören?')}
           value={q}
-          onChange={(e) => { setQ(e.target.value); setAt(0) }}
+          onChange={(e) => { setQ(e.target.value); setAt(0); moved.current = false }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              if (rows.length) setAt((at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length)
-            } else if (e.key === 'Enter' && rows[at]) {
+              if (rows.length) setAt((index + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length)
+            } else if (e.key === 'Enter' && chosen) {
               e.preventDefault()
-              const h = rows[at]
-              if ((e.ctrlKey || e.metaKey) && h.queue) {
-                player.enqueue(h.queue)
-                close()
-              } else run(h)
+              if (e.ctrlKey || e.metaKey) enqueue(chosen)
+              else if (e.shiftKey && chosen.play) run(chosen.play)
+              else run(chosen.run)
             }
           }}
         />
-        {q && <button type="button" className="icon-btn !h-7 !w-7" aria-label={t('Eingabe löschen')} onClick={() => { setQ(''); setAt(0) }}><X size={15} aria-hidden /></button>}
+        {q ? <button type="button" className="icon-btn !h-8 !w-8" aria-label={t('Eingabe löschen')} onClick={() => { setQ(''); setAt(0) }}><X size={16} aria-hidden /></button> : <span className="kbd">Esc</span>}
       </div>
-      <div ref={list} id="quick-list" role="listbox" aria-label={t('Treffer')} className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {!q.trim() && hits.length > 0 && <p className="menu-label">{t('Zuletzt geöffnet')}</p>}
-        {q.trim() && !hits.length && <p className="px-3 py-4 text-soft">{t('Kein Treffer für „{x}“', { x: q.trim() })}</p>}
-        {!q.trim() && !hits.length && <p className="px-3 py-4 text-soft">{t('Tippe einen Titel, ein Album oder eine Ansicht.')}</p>}
-        {rows.map((h, i) => (
-          <button key={h.key} id={`quick-${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} className="quick-row" onPointerMove={() => i !== at && setAt(i)} onClick={() => run(h)}>
-            {h.art}
-            <span className="min-w-0"><span className="clip block font-semibold">{h.title}</span><span className="sub flex min-w-0 items-center gap-1.5">{h.badge && <span className="tag">{h.badge}</span>}<span className="clip">{h.sub}</span></span></span>
-          </button>
-        ))}
+      <div className="quick-body">
+        <div ref={list} id="quick-list" role="listbox" aria-label={t('Treffer')} className="quick-list" onPointerMove={() => (moved.current = true)}>
+          {q.trim() && rows.every((h) => h.key === 'all') && <p className="px-3 pt-4 pb-2 text-soft">{t('Kein Treffer für „{x}“', { x: q.trim() })}</p>}
+          {groups.map((g) => (
+            <div key={g.title} role="group" aria-label={g.title}>
+              <p className="menu-label">{g.title}</p>
+              {g.hits.map((h) => {
+                const i = ++n
+                return (
+                  <button key={h.key} id={`quick-${i}`} type="button" role="option" aria-selected={i === index} tabIndex={-1} className="quick-row" onPointerMove={() => i !== index && setAt(i)} onPointerEnter={() => moved.current && setAt(i)} onClick={() => run(h.run)}>
+                    <Mark hit={h} className="h-10 w-10" />
+                    <span className="min-w-0"><span className="clip block font-semibold">{h.title}</span><span className="sub flex min-w-0 items-center gap-1.5">{h.badge && <span className="tag">{h.badge}</span>}<span className="clip">{h.sub}</span></span></span>
+                    {h.keys ? <span className="kbd">{h.keys}</span> : <CornerDownLeft size={15} aria-hidden className="quick-go" />}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+        {chosen && (
+          <aside className="quick-side" aria-hidden>
+            <div key={chosen.key} className="quick-preview">
+              <Mark hit={chosen} className="h-[168px] w-[168px]" />
+              <p className="mt-4 line-clamp-2 text-[1.125rem] leading-snug font-bold tracking-tight">{chosen.title}</p>
+              <p className="mt-1 flex items-center justify-center gap-1.5 text-soft">{chosen.badge && <span className="tag">{chosen.badge}</span>}<span className="line-clamp-2">{chosen.sub}</span></p>
+              {chosen.detail && <p className="sub mt-1 line-clamp-2">{chosen.detail}</p>}
+            </div>
+            <div className="grid gap-2">
+              <button type="button" tabIndex={-1} className="btn btn-primary press justify-center" onClick={() => run(chosen.run)}>{chosen.queue?.length === 1 && !chosen.play ? <><PlayGlyph size={17} /> {t('Wiedergeben')}</> : chosen.icon ? t('Ausführen') : t('Öffnen')}</button>
+              {chosen.play && <button type="button" tabIndex={-1} className="btn press justify-center" onClick={() => run(chosen.play!)}><PlayGlyph size={17} /> {t('Wiedergeben')}</button>}
+              {chosen.queue?.length === 1 && <button type="button" tabIndex={-1} className="btn press justify-center" onClick={() => run(() => openAlbum(chosen.queue![0]!))}>{t('Zum Album')}</button>}
+            </div>
+          </aside>
+        )}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-2 pt-2.5 text-[0.75rem] text-soft">
+      <div className="quick-foot">
+        <span><span className="kbd">↑↓</span> {t('Auswählen')}</span>
         <span><span className="kbd">Enter</span> {t('Öffnen')}</span>
-        <span><span className="kbd">Strg+Enter</span> {t('Zur Warteschlange')}</span>
-        <span><span className="kbd">Esc</span> {t('Schließen')}</span>
+        {chosen?.play && <span><span className="kbd">{t('Umschalt')}+Enter</span> {t('Wiedergeben')}</span>}
+        {chosen?.queue && <span><span className="kbd">Strg+Enter</span> {t('Zur Warteschlange')}</span>}
       </div>
     </>
   )

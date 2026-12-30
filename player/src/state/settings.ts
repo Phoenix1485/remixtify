@@ -58,6 +58,9 @@ export interface Settings {
   spotifyId: string
   lastRoute: string
   libraryView: 'list' | 'grid'
+  /** Hintergrund, Lichtring und Szenen folgen Bass und Schlag. */
+  dj: boolean
+  playerDock: 'bottom' | 'right'
   librarySource: 'local' | 'spotify'
   librarySort: 'recent' | 'name' | 'artist'
 }
@@ -109,6 +112,8 @@ export const DEFAULTS: Settings = {
   spotifyId: '',
   lastRoute: 'home',
   libraryView: 'list',
+  dj: false,
+  playerDock: 'bottom',
   librarySource: 'local',
   librarySort: 'recent',
 }
@@ -135,6 +140,7 @@ const CHOICES: Partial<Record<keyof Settings, readonly unknown[]>> = {
   performance: ['off', 'on', 'auto'],
   bandMode: ['basic', 'pro'],
   libraryView: ['list', 'grid'],
+  playerDock: ['bottom', 'right'],
   librarySource: ['local', 'spotify'],
   librarySort: ['recent', 'name', 'artist'],
 }

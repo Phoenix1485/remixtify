@@ -1,4 +1,4 @@
-import { Maximize2, MicVocal, MonitorPlay, MoreHorizontal, PictureInPicture2 } from 'lucide-react'
+import { ListMusic, Maximize2, MicVocal, MonitorPlay, MoreHorizontal, PictureInPicture2 } from 'lucide-react'
 import { Names, openSpotify } from '@/components/SpotifyParts'
 import { Heart, SeekBar, TransportButtons, Volume } from '@/components/Transport'
 import { IconButton, Menu } from '@/components/ui'
@@ -10,6 +10,7 @@ import { useSettings } from '@/state/settings'
 import { toast } from '@/state/toast'
 import { useSpotify } from '@/state/spotify'
 import { useUi } from '@/state/ui'
+import { DjButton, DockButton } from './Extras'
 import { Remaining, useMoreItems } from './PlayBar'
 
 /** Leiste, solange Spotify spielt. Titel und Interpret führen in die Spotify-Ansichten. */
@@ -33,11 +34,14 @@ export function SpotifyBar({ narrow, covered }: { narrow: boolean; covered: bool
       <div className="flex min-w-0 flex-col items-center gap-0.5"><TransportButtons lean={narrow} />{!narrow && <SeekBar />}</div>
       <div className="wide flex min-w-0 items-center justify-end gap-0.5">
         <Remaining />
-        <button type="button" className="press mr-2 text-[0.75rem] font-semibold text-soft hover:text-ink max-[1320px]:hidden" onClick={() => openSpotify()}>{t('Von Spotify')}</button>
+        <button type="button" className="press mr-2 text-[0.75rem] font-semibold text-soft hover:text-ink max-[1500px]:hidden" onClick={() => openSpotify()}>{t('Von Spotify')}</button>
         <IconButton label={t('Großer Player')} onClick={() => setStage('player')}><Maximize2 size={17} strokeWidth={1.7} aria-hidden /></IconButton>
         <IconButton label={t('Songtext')} keys="L" onClick={() => setStage('lyrics')}><MicVocal size={19} strokeWidth={1.7} aria-hidden /></IconButton>
         <IconButton label={t('Kinomodus')} keys="F" onClick={() => setStage('cinema')}><MonitorPlay size={19} strokeWidth={1.7} aria-hidden /></IconButton>
-        <IconButton label={t('Mini-Player')} className="max-[1320px]:!hidden" onClick={() => void api.miniPlayer(true, miniOnTop, miniSquare).catch((e) => toast({ text: message(e), tone: 'error' }))}><PictureInPicture2 size={19} strokeWidth={1.7} aria-hidden /></IconButton>
+        <IconButton label={t('Mini-Player')} className="max-[1400px]:!hidden" onClick={() => void api.miniPlayer(true, miniOnTop, miniSquare).catch((e) => toast({ text: message(e), tone: 'error' }))}><PictureInPicture2 size={19} strokeWidth={1.7} aria-hidden /></IconButton>
+        <IconButton label={t('Warteschlange')} keys="Q" onClick={() => useUi.getState().setPanel(useUi.getState().panel === 'queue' ? null : 'queue')}><ListMusic size={19} strokeWidth={1.7} aria-hidden /></IconButton>
+        <DjButton />
+        <DockButton />
         <Volume className="w-[124px] max-[1180px]:w-[36px] max-[1180px]:[&_.slider]:hidden" />
         <Menu side="top" trigger={<button type="button" className="icon-btn press" aria-label={t('Mehr')}><MoreHorizontal size={20} aria-hidden /></button>} items={more} />
       </div>

@@ -238,6 +238,17 @@ col+=mix(uLight,uSecond,k/4.)*b*v*(.55+.45*w)*(.8+.35*uMid);}
 float h=.5*sin(uv.x*1.7+uTime*.09)*.18-.06;col+=mix(uSecond,uAction,.35)*.38*exp(-16.*abs(uv.y-h))*(.5+.5*noise(vec2(uv.x*3.,uTime*.13)));
 return col+vec3(.9,.92,1.)*stars(uv*17.,.07*(.3+uDensity),.05)*.5;}`
 
+/** Hintergrund des DJ-Modus: Lichtwellen heben sich mit dem Bass, jeder Schlag schickt einen Ring los. */
+export const DJ = `
+vec3 scene(vec2 uv,vec2 st){float b=uBass;vec3 c=base(uv*(1.-.18*b))*.62;
+for(int i=0;i<5;i++){float k=float(i);float y=-.46+.13*k+.1*b*(1.-.12*k)+(.035+.13*b)*sin(uv.x*(1.7+.55*k)+uTime*(.35+.13*k)+k*1.9)*(.6+.4*noise(vec2(uv.x*1.3+k,uTime*.3)));
+float d=abs(uv.y-y);c+=mix(mix(uLight,uSecond,k/4.),uAction,.35*b)*(exp(-d*(26.-13.*b))*(.10+.42*b)+exp(-d*7.)*.09*(.4+b));}
+vec2 o=uv-vec2(0.,-.08);float r=length(o);float R=(1.-uBeat)*1.25;c+=uAction*.34*uBeat*uBeat*exp(-90.*(r-R)*(r-R));c+=uSecond*.30*uBeat*exp(-3.2*r);
+c+=vec3(1.,.96,.92)*stars(uv*15.+vec2(0.,uTime*.06),.10*(.3+uDensity),.06)*(.12+.8*uHigh);
+c*=.72+.34*b;
+// Weiche Obergrenze, damit Text davor lesbar bleibt.
+return c/(1.+1.9*dot(c,vec3(.3,.5,.2)));}`
+
 /** Hochformatmotiv für Magazin, Musikvideo und Bühne. Eigene Illustration in den Farben des Titels. */
 export const PORTRAIT = `
 vec3 scene(vec2 uv,vec2 st){float h=-.16;vec3 top=mix(uGround,uSecond,.55),mid=mix(uSecond,uAction,.45);vec3 col=mix(mid,top,smoothstep(h,.5,uv.y));

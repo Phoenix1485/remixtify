@@ -4,11 +4,12 @@ import { external } from '@/state/session'
 import { clock } from './clock'
 import { ticker } from './ticker'
 
-interface Levels { bands: Float32Array; bass: number; mid: number; high: number }
+interface Levels { bands: Float32Array; bass: number; mid: number; high: number; beat: number }
 
-const value: Levels = { bands: new Float32Array(48), bass: 0, mid: 0, high: 0 }
+const value: Levels = { bands: new Float32Array(48), bass: 0, mid: 0, high: 0, beat: 0 }
 let users = 0
 let off: (() => void) | null = null
+let heard = -Infinity
 let drift: (() => void) | null = null
 let sent = false
 
@@ -21,11 +22,13 @@ function refresh() {
   if (want && !off) {
     drift = ticker.add(sway, { fps: 30 })
     off = on('levels', (l) => {
-      if (external.current) return
+      if (l.bass > 0) heard = performance.now()
+      else if (external.current) return
       value.bands.set(l.bands)
       value.bass = l.bass
       value.mid = l.mid
       value.high = l.high
+      value.beat = l.beat
     })
   } else if (!want) {
     off?.()
@@ -37,11 +40,11 @@ function refresh() {
 }
 
 /**
- * Der Ton von Spotify ist geschützt und lässt sich nicht messen. Damit die Szenen trotzdem leben,
- * bewegt sie dort eine ruhige Welle aus der Titelzeit. Sie folgt nicht dem Takt.
+ * Rückfall, wenn sich der Ton von Spotify nicht messen lässt, etwa weil er auf einem anderen Gerät läuft.
+ * Dann bewegt eine ruhige Welle aus der Titelzeit die Szenen.
  */
 function sway() {
-  if (!external.current) return
+  if (!external.current || performance.now() - heard < 1500) return
   if (!clock.playing) return decay()
   const s = clock.now() / 1000
   const wave = (speed: number, phase: number) => 0.5 + 0.5 * Math.sin(s * speed + phase)
@@ -53,7 +56,7 @@ function sway() {
 
 function decay() {
   value.bands.fill(0)
-  value.bass = value.mid = value.high = 0
+  value.bass = value.mid = value.high = value.beat = 0
 }
 
 ticker.onPause(refresh)

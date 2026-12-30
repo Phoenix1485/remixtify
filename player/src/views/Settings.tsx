@@ -76,6 +76,10 @@ function General() {
         <Setting title={t('Sprache')}><Segment label={t('Sprache')} value={s.language} onChange={(language) => s.set({ language })} options={[{ value: 'de', label: 'Deutsch' }, { value: 'en', label: 'English' }]} /></Setting>
       </div>
       <div className="sheet">
+        <Setting title={t('Player-Position')} text={t('Rechts zeigt der Player ein großes Cover und darunter die nächsten Titel. Dafür braucht das Fenster 1100 Pixel Breite.')}><Segment label={t('Player-Position')} value={s.playerDock} onChange={(playerDock) => s.set({ playerDock })} options={[{ value: 'bottom', label: t('Unten') }, { value: 'right', label: t('Rechts') }]} /></Setting>
+        <Setting title={t('DJ-Modus')} text={t('Hintergrund, Lichtring und alle Szenen bewegen sich mit Bass und Schlag. Mit reduzierter Bewegung bleibt der Hintergrund ruhig.')}><Switch label={t('DJ-Modus')} checked={s.dj} onChange={(dj) => s.set({ dj })} /></Setting>
+      </div>
+      <div className="sheet">
         <Setting title={t('Bewegung')} text={t('Reduziert ersetzt Flüge und Parallaxe durch kurze Überblendungen.')}><Segment label={t('Bewegung')} value={s.reducedMotion} onChange={(reducedMotion) => s.set({ reducedMotion })} options={[{ value: 'system', label: t('System') }, { value: 'off', label: t('Voll') }, { value: 'on', label: t('Reduziert') }]} /></Setting>
         <Setting title={t('Hoher Kontrast')} text={t('Hellt Nebentexte, Linien und abgedunkelte Textzeilen auf.')}><Switch label={t('Hoher Kontrast')} checked={s.highContrast} onChange={(highContrast) => s.set({ highContrast })} /></Setting>
         <Setting title={t('Transparenz verringern')} text={t('Flächen werden deckend, Unschärfe entfällt.')}><Switch label={t('Transparenz verringern')} checked={s.reduceTransparency} onChange={(reduceTransparency) => s.set({ reduceTransparency })} /></Setting>
@@ -313,7 +317,7 @@ function About() {
         <h3 className="h2 mb-2">{t('Musikquellen und ihre Funktionen')}</h3>
         <table className="w-full text-left"><thead><tr className="text-[0.75rem] text-faint"><th className="py-2 font-semibold">{t('Funktion')}</th>{providers.map((p) => <th key={p.id} className="px-2 font-semibold">{t(names[p.id] ?? p.id)}</th>)}</tr></thead>
           <tbody>{caps.map(([k, label]) => <tr key={k} className="border-t border-white/10"><td className="py-2.5">{t(label)}</td>{providers.map((p) => <td key={p.id} className={p.capabilities[k] ? 'px-2 font-semibold text-action' : 'px-2 text-faint'}>{p.capabilities[k] ? t('Ja') : t('Nein')}</td>)}</tr>)}</tbody></table>
-        <p className="sub mt-3">{t('Spotify spielt über den offiziellen Player von Spotify. An dessen Ton kommt Remixtify nicht heran, deshalb gelten Equalizer und Übergänge nur für lokale Musik.')}</p>
+        <p className="sub mt-3">{t('Spotify spielt über den offiziellen Player von Spotify. Remixtify kann dessen Ton nicht verändern, deshalb gelten Equalizer und Übergänge nur für lokale Musik.')}</p>
       </div>
       <p className="sub px-1">{t('Remixtify ist unabhängig und steht in keiner Verbindung zu Spotify oder OverGlow.')}</p>
     </>

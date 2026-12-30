@@ -21,7 +21,7 @@ Der Auftrag verlangt sie ausdrücklich, sie bleiben deshalb und sind hier begrü
 | Teil | Soll | Umsetzung |
 |---|---|---|
 | Seitenleiste | 8, 8, 288 × 784, Radius 26 | exakt, 232–360 einstellbar, eingeklappt 72 |
-| Begrüßung | 316, 62, 944 × 230, Radius 22 | exakt |
+| Begrüßung | 316, 62, 944 × 216, Radius 22 | flacher als die Referenz, damit die Listen darunter ohne Scrollen sichtbar sind |
 | Musikleiste | 306, 720, 966 × 72, Radius 36 | exakt |
 | Cover im Player | 122, 132, 574 | Abweichung unter 8 px |
 | Cover im Text | 20, 96, 380 | Abweichung unter 3 px |

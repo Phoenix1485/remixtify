@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Collage, Cover, LikedCover } from '@/components/Cover'
 import { PlayGlyph } from '@/components/glyphs'
 import { Heart } from '@/components/Transport'
-import { Chips } from '@/components/ui'
+import { Chips, Segment } from '@/components/ui'
 import { coverUrl } from '@/lib/api'
 import { useTint } from '@/lib/tint'
 import { count } from '@/lib/format'
@@ -18,7 +18,7 @@ import { useLibraryEntries, useSpotifyEntries } from '@/shell/Sidebar'
 import { albumMenu, playAlbum, playlistEntries, playPlaylist, useDialog, openAlbum, openArtist, openTrack, trackMenu } from '@/state/actions'
 import { playlistTracks, primaryArtist, useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
-import { since, usePlays, useTops, type Top } from '@/state/plays'
+import { since, usePlays, useTops } from '@/state/plays'
 import { picture, renew, spotify, useSpotify } from '@/state/spotify'
 import type { Track } from '@/lib/types'
 import { player, useCurrentTrack, useSession } from '@/state/session'
@@ -45,6 +45,7 @@ function Orb({ cover }: { cover: string | null }) {
     el.width = el.height = S * dpr
     let time = 3
     let bass = 0
+    let beat = 0
     const c = S / 2
     const img = new Image()
     const url = coverUrl(cover, 192)
@@ -52,6 +53,8 @@ function Orb({ cover }: { cover: string | null }) {
     const paint = (_: number, dt: number) => {
       time += dt / 1000
       bass += ((playing ? levels.value.bass : 0) - bass) * Math.min(1, dt / 90)
+      const dj = quality().dj && playing
+      beat = dj ? Math.max(levels.value.beat, beat * Math.exp(-dt / 190)) : 0
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
       g.clearRect(0, 0, S, S)
       g.strokeStyle = 'rgb(190 180 255 / .30)'
@@ -64,7 +67,7 @@ function Orb({ cover }: { cover: string | null }) {
       for (let i = 0; i < 64; i++) {
         const a = (i / 64) * Math.PI * 2 - Math.PI / 2
         const v = playing ? levels.value.bands[Math.min(47, Math.abs(i - 32) + 3)]! : 0
-        const r = 88 + v * 9
+        const r = 88 + v * (dj ? 15 : 9)
         g.strokeStyle = `rgb(178 160 255 / ${0.28 + v * 0.6})`
         g.beginPath()
         g.moveTo(c + 86 * Math.cos(a), c + 86 * Math.sin(a))
@@ -77,7 +80,7 @@ function Orb({ cover }: { cover: string | null }) {
         g.beginPath()
         for (let i = 0; i <= 120; i++) {
           const a = (i / 120) * Math.PI * 2
-          const r = base + 5 * s1 * Math.sin(2 * a + time * 0.12) + 4 * s2 * Math.sin(3 * a - time * 0.2) + 5 * Math.exp(-14 * (1 - Math.cos(a + 0.85 + s2 * 0.3))) * (1.6 + bass) + bass * 5
+          const r = base + 5 * s1 * Math.sin(2 * a + time * 0.12) + 4 * s2 * Math.sin(3 * a - time * 0.2) + beat * 7 + (dj ? bass * 7 * Math.sin(5 * a + time * 2.4) : 0) + 5 * Math.exp(-14 * (1 - Math.cos(a + 0.85 + s2 * 0.3))) * (1.6 + bass) + bass * (dj ? 9 : 5)
           const [x, y] = [c + r * Math.cos(a), c + r * Math.sin(a)]
           if (i) g.lineTo(x, y)
           else g.moveTo(x, y)
@@ -87,7 +90,7 @@ function Orb({ cover }: { cover: string | null }) {
       g.save()
       ring(52)
       g.clip()
-      if (img.complete && img.naturalWidth) g.drawImage(img, c - 66, c - 66, 132, 132)
+      if (img.complete && img.naturalWidth) g.drawImage(img, c - 66 - beat * 5, c - 66 - beat * 5, 132 + beat * 10, 132 + beat * 10)
       else {
         g.fillStyle = '#353d75'
         g.fillRect(0, 0, S, S)
@@ -196,10 +199,11 @@ function QuickTiles({ filter }: { filter: Filter }) {
     }
     return [...pool].sort((a, b) => at(a) - at(b)).slice(0, 8)
   }, [entries, filter, recents, pins])
+  if (list.length < 2) return null
   return (
     <div className="quick-grid mt-4">
       {list.map((e) => (
-        <Tile key={`${e.view}:${e.kind}:${e.id}`} kind={e.kind} id={e.id} title={e.title} sub={e.sub} cover={e.cover} art={e.art} onOpen={() => go(e.view, e.kind === 'liked' && e.view === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />
+        <Tile key={`${e.view}:${e.kind}:${e.id}`} kind={e.kind} id={e.id} title={e.title} sub={connected && e.view === 'liked' ? `${t('Lokal')}, ${e.sub}` : e.sub} cover={e.cover} art={e.art} onOpen={() => go(e.view, e.kind === 'liked' && e.view === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />
       ))}
     </div>
   )
@@ -220,34 +224,56 @@ function Tile({ kind, id, title, sub, cover, art, onOpen, onPlay, onMenu }: { ki
   )
 }
 
+interface Line { key: string; title: string; sub: string; cover: string | null; round?: boolean; open: () => void; play: () => void; menu?: (e: React.MouseEvent) => void }
+
+/** Kompakte Zeilen statt großer Kacheln, damit beide Listen nebeneinander ohne Scrollen passen. */
+function Lines({ list, numbered }: { list: Line[]; numbered?: boolean }) {
+  return (
+    <div className="lines">
+      {list.map((x, i) => (
+        <div key={x.key} className="line-row" onContextMenu={x.menu}>
+          {numbered && <span className="text-center font-semibold text-faint tnum">{i + 1}</span>}
+          <Cover id={x.cover} name={x.title} round={x.round} className="h-11 w-11" />
+          <button type="button" className="stretch min-w-0 text-left" onClick={x.open}><span className="clip block font-semibold">{x.title}</span><span className="sub clip block">{x.sub}</span></button>
+          <button type="button" className="icon-btn press relative z-[1]" aria-label={t('{x} spielen', { x: x.title })} onClick={x.play}><PlayGlyph size={18} /></button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const ROWS = 6
+
 /** Zuletzt und am meisten gehört, aus beiden Quellen. */
 function Listening() {
   const [from] = useState(() => since(90))
+  const [kind, setKind] = useRouteState<'tracks' | 'albums' | 'artists'>('best', 'tracks')
   const { list } = usePlays(from)
   const tops = useTops(list)
-  const connected = useSpotify((s) => s.connected)
-  const { playlists, albums: saved } = useSpotify()
+  const sp = useSpotify()
   const lib = useLibrary()
   const { go } = useUi.getState()
-  const recent = useMemo(() => [...new Map((list ?? []).filter((x) => x.track.kind === 'music').map((x) => [x.track.id, x.track])).values()].slice(0, 14), [list])
+  const recent = useMemo(() => [...new Map((list ?? []).filter((x) => x.track.kind === 'music').map((x) => [x.track.id, x.track])).values()].slice(0, ROWS), [list])
   const context = { kind: 'history', id: 'home', title: t('Zuletzt gehört') }
-  const album = (x: Top) => {
-    const local = x.seed.source === 'spotify' ? undefined : lib.albums.get(x.key)
-    return <Card key={x.key} title={x.title} sub={x.sub} art={<Cover id={x.cover} name={x.title} size={384} />} onOpen={() => openAlbum(x.seed)} onPlay={() => (local ? playAlbum(local) : void spotify.play({ context: x.key }))} />
-  }
-  const artist = (x: Top) => (
-    <Card key={x.key} title={x.title} sub={t('Interpret')} art={<Cover id={x.cover} name={x.title} size={384} round />} onOpen={() => (x.artistId ? go('spotify', `artist:${x.artistId}`) : go('artist', x.key))} onPlay={() => (x.artistId ? void spotify.play({ context: x.key }) : player.play({ kind: 'artist', id: x.key, title: x.title }, lib.artists.get(x.key)?.tracks ?? [x.seed]))} />
-  )
-  const song = (list: Track[], x: Track, i: number) => <Card key={x.id} title={x.title} sub={x.artist} art={<Cover id={x.cover} name={x.album || x.title} size={384} />} onOpen={() => openTrack(x)} onPlay={() => player.play(context, list, i)} onMenu={(e) => openMenu(e, trackMenu([x]))} />
-  const best = tops.tracks.slice(0, 14)
+  const song = (all: Track[]) => (x: Track, i: number): Line => ({ key: String(x.id), title: x.title, sub: x.artist, cover: x.cover, open: () => openTrack(x), play: () => player.play(context, all, i), menu: (e) => openMenu(e, trackMenu([x])) })
+  const best: Line[] = {
+    tracks: () => tops.tracks.slice(0, ROWS).map(song(tops.tracks)),
+    albums: () => tops.albums.slice(0, ROWS).map((x): Line => ({ key: x.key, title: x.title, sub: x.sub, cover: x.cover, open: () => openAlbum(x.seed), play: () => { const own = x.seed.source === 'spotify' ? undefined : lib.albums.get(x.key); if (own) playAlbum(own); else void spotify.play({ context: x.key }) } })),
+    artists: () => tops.artists.slice(0, ROWS).map((x): Line => ({ key: x.key, title: x.title, sub: t('Interpret'), cover: x.cover, round: true, open: () => (x.artistId ? go('spotify', `artist:${x.artistId}`) : go('artist', x.key)), play: () => (x.artistId ? void spotify.play({ context: x.key }) : player.play({ kind: 'artist', id: x.key, title: x.title }, lib.artists.get(x.key)?.tracks ?? [x.seed])) })),
+  }[kind]()
   return (
     <>
-      {recent.length > 0 && <Section title={t('Zuletzt gehört')} action={<More label={t('Verlauf')} onClick={() => go('history')} />}><div className="shelf">{recent.map((x, i) => song(recent, x, i))}</div></Section>}
-      {tops.albums.length > 0 && <Section title={t('Meistgehörte Alben')} action={tops.limited && <More label={t('Genauer mit Freigabe von Spotify')} onClick={() => void renew()} />}><div className="shelf">{tops.albums.slice(0, 14).map(album)}</div></Section>}
-      {tops.artists.length > 0 && <Section title={t('Meistgehörte Interpreten')}><div className="shelf">{tops.artists.slice(0, 14).map(artist)}</div></Section>}
-      {best.length > 0 && <Section title={t('Meistgehörte Titel')}><div className="shelf">{best.map((x, i) => song(best, x, i))}</div></Section>}
-      {connected && playlists.length > 0 && <Section title={t('Playlists von Spotify')} action={<More label={t('Alle anzeigen')} onClick={() => go('spotify')} />}><div className="shelf">{playlists.slice(0, 14).map((p) => <Card key={p.id} title={p.name} sub={p.owner?.display_name ?? t('Playlist')} art={<Cover id={picture(p.images)} name={p.name} size={384} />} onOpen={() => go('spotify', `playlist:${p.id}`)} onPlay={() => void spotify.play({ context: p.uri })} />)}</div></Section>}
-      {connected && saved.length > 0 && <Section title={t('Gespeicherte Alben von Spotify')}><div className="shelf">{saved.slice(0, 14).map((a) => <Card key={a.id} title={a.name} sub={a.artists.map((x) => x.name).join(', ')} art={<Cover id={picture(a.images)} name={a.name} size={384} />} onOpen={() => go('spotify', `album:${a.id}`)} onPlay={() => void spotify.play({ context: a.uri })} />)}</div></Section>}
+      {recent.length > 0 && (
+        <div className="duo">
+          <Section title={t('Zuletzt gehört')} action={<More label={t('Verlauf')} onClick={() => go('history')} />}><Lines list={recent.map(song(recent))} /></Section>
+          <Section title={t('Meistgehört')} action={<Segment label={t('Meistgehört')} value={kind} onChange={setKind} options={[{ value: 'tracks', label: t('Titel') }, { value: 'albums', label: t('Alben') }, { value: 'artists', label: t('Interpreten') }]} />}>
+            <Lines list={best} numbered />
+            {tops.limited && <More label={t('Genauer mit Freigabe von Spotify')} onClick={() => void renew()} />}
+          </Section>
+        </div>
+      )}
+      {sp.connected && sp.playlists.length > 0 && <Section title={t('Playlists von Spotify')} action={<More label={t('Alle anzeigen')} onClick={() => go('spotify')} />}><div className="shelf">{sp.playlists.slice(0, 14).map((p) => <Card key={p.id} title={p.name} sub={p.owner?.display_name ?? t('Playlist')} art={<Cover id={picture(p.images)} name={p.name} size={384} />} onOpen={() => go('spotify', `playlist:${p.id}`)} onPlay={() => void spotify.play({ context: p.uri })} />)}</div></Section>}
+      {sp.connected && sp.albums.length > 0 && <Section title={t('Gespeicherte Alben von Spotify')}><div className="shelf">{sp.albums.slice(0, 14).map((a) => <Card key={a.id} title={a.name} sub={a.artists.map((x) => x.name).join(', ')} art={<Cover id={picture(a.images)} name={a.name} size={384} />} onOpen={() => go('spotify', `album:${a.id}`)} onPlay={() => void spotify.play({ context: a.uri })} />)}</div></Section>}
     </>
   )
 }

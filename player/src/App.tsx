@@ -14,6 +14,8 @@ import { handleKey } from '@/shell/keys'
 import { Pages } from '@/shell/Pages'
 import { PlayBar } from '@/shell/PlayBar'
 import { QueuePanel } from '@/shell/Queue'
+import { DjBackdrop } from '@/shell/Extras'
+import { SidePlayer } from '@/shell/SidePlayer'
 import { Sidebar } from '@/shell/Sidebar'
 import { Toasts } from '@/shell/Toasts'
 import { Topbar } from '@/shell/Topbar'
@@ -106,7 +108,7 @@ export default function App() {
   const lang = useSettings((s) => s.language)
   const onboarded = useSettings((s) => s.onboarded)
   const name = useSettings((s) => s.name)
-  const { sidebarWidth, sidebarCollapsed } = useSettings()
+  const { sidebarWidth, sidebarCollapsed, playerDock, dj } = useSettings()
   const stage = useUi((s) => s.stage)
   const panel = useUi((s) => s.panel)
   const overlay = useUi((s) => s.overlay)
@@ -134,21 +136,25 @@ export default function App() {
   const rail = narrow ? 0 : collapsed ? 72 : sidebarWidth
   const float = w - rail - 28 - 372 < 680
   const covered = stage !== 'none'
+  // Rechts braucht der Player Platz, in schmalen Fenstern bleibt er unten.
+  const dock = playerDock === 'right' && !compact
 
   const shade = useCallback((top: number) => root.current?.style.setProperty('--shade', String(Math.min(1, top / 72))), [])
 
   return (
     <MotionConfig reducedMotion={reduced ? 'always' : 'never'}>
       <Provider>
-        <div key={lang} ref={root} style={{ ['--rail' as string]: `${rail}px` }}>
+        <div key={lang} ref={root} data-dock={dock ? 'right' : 'bottom'} data-dj={dj && !reduced} style={{ ['--rail' as string]: `${rail}px` }}>
           <div className="backdrop" />
+          {dj && !reduced && <DjBackdrop covered={covered} />}
           <div className="app" data-covered={covered} inert={covered || !onboarded}>
             {!narrow && <Sidebar collapsed={collapsed} />}
-            <div className="main"><Topbar narrow={narrow} compact={compact} /><Pages onScroll={shade} /></div>
-            {panel === 'queue' && !float && !covered && <QueuePanel float={false} />}
+            <div className="main"><Topbar narrow={narrow} compact={compact} dock={dock} /><Pages onScroll={shade} /></div>
+            {dock && <SidePlayer covered={covered || !onboarded} />}
+            {!dock && panel === 'queue' && !float && !covered && <QueuePanel float={false} />}
           </div>
-          {panel === 'queue' && (float || covered) && <div className="relative" style={{ zIndex: covered ? 60 : 15 }}><QueuePanel float /></div>}
-          <PlayBar narrow={narrow} covered={covered || !onboarded} />
+          {panel === 'queue' && ((!dock && float) || covered) && <div className="relative" style={{ zIndex: covered ? 60 : 15 }}><QueuePanel float /></div>}
+          {!dock && <PlayBar narrow={narrow} covered={covered || !onboarded} />}
           {narrow && !covered && onboarded && <MobileNav />}
           <Stage />
           <Flyer />

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Collage, initials } from '@/components/Cover'
+import { ExternalLink } from 'lucide-react'
+import { Collage, Cover } from '@/components/Cover'
 import { Field, Switch } from '@/components/ui'
 import { api, message } from '@/lib/api'
-import { count, longDuration } from '@/lib/format'
+import { longDuration } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { playPlaylist } from '@/state/actions'
 import { playlistTracks, useLibrary } from '@/state/library'
-import { since, usePlays } from '@/state/plays'
+import { since, usePlays, useTops } from '@/state/plays'
+import { Avatar } from '@/shell/Topbar'
+import { picture, useSpotify } from '@/state/spotify'
 import { useSettings } from '@/state/settings'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
@@ -14,18 +17,37 @@ import { Card, More, Section } from './bits'
 
 export default function Profile() {
   const { name, statistics, set } = useSettings()
-  const { playlists, byId, liked } = useLibrary()
+  const { playlists, byId, liked, albums, artists } = useLibrary()
+  const sp = useSpotify()
+  const photo = picture(sp.me?.images)
   const [from] = useState(() => since(30))
   const { list: plays, reload } = usePlays(from)
+  const tops = useTops(plays)
   const [draft, setDraft] = useState(name)
   const listened = useMemo(() => (plays ?? []).reduce((n, x) => n + x.play.ms, 0), [plays])
   return (
     <>
-      <header className="head">
-        <span className="grid h-[148px] w-[148px] shrink-0 place-items-center rounded-full bg-[linear-gradient(145deg,var(--action),var(--second))] text-[3rem] font-bold text-[#17142b]">{name ? initials(name) : 'L'}</span>
-        <div className="min-w-0"><p className="mb-2 text-[0.8125rem] font-semibold text-soft">{t('Lokales Profil')}</p><h1>{name || t('Ohne Namen')}</h1><p className="mt-3 text-soft">{count(playlists.length, 'Playlist', 'Playlists')}, {count(liked.length, 'Lieblingssong', 'Lieblingssongs')}{listened > 0 && `, ${t('{x} in den letzten 30 Tagen', { x: longDuration(listened) })}`}</p></div>
+      <header className="profile">
+        {photo && <span className="profile-ground" style={{ backgroundImage: `url("${photo}")` }} aria-hidden />}
+        <Avatar size={136} />
+        <div className="min-w-0 flex-1">
+          <p className="mb-1.5 text-[0.8125rem] font-semibold text-soft">{sp.connected ? t('Mit Spotify angemeldet') : t('Lokales Profil')}</p>
+          <h1 className="clip text-[clamp(2rem,4vw,3.25rem)] leading-tight font-bold tracking-[-0.035em]">{sp.me?.display_name || name || t('Ohne Namen')}</h1>
+          <div className="mt-3 flex flex-wrap gap-2.5">
+            {sp.connected ? (
+              <>
+                {sp.me && <button type="button" className="btn btn-small press" onClick={() => void api.openLink(`https://open.spotify.com/user/${encodeURIComponent(sp.me!.id)}`)}><ExternalLink size={14} aria-hidden /> {t('In Spotify öffnen')}</button>}
+                <button type="button" className="btn btn-small press" onClick={() => useUi.getState().go('spotify')}>{t('Zur Spotify-Bibliothek')}</button>
+              </>
+            ) : <button type="button" className="btn btn-small btn-primary press" onClick={() => useUi.getState().go('spotify')}>{t('Mit Spotify anmelden')}</button>}
+          </div>
+        </div>
       </header>
-      <div className="grid gap-4 min-[1000px]:grid-cols-2">
+      <dl className="stats">
+        {([[t('Gehört in 30 Tagen'), listened ? longDuration(listened) : '0 Min.'], [t('Playlists'), String(playlists.length + sp.playlists.length)], [t('Lieblingssongs'), String(liked.length + sp.likedTotal)], [t('Alben'), String(albums.size + sp.albums.length)], [t('Interpreten'), String(artists.size + sp.artists.length)]] as const).map(([label, value]) => <div key={label}><dd className="tnum">{value}</dd><dt>{label}</dt></div>)}
+      </dl>
+      {sp.connected && tops.artists.length > 0 && <Section title={t('Meistgehörte Interpreten')}><div className="shelf">{tops.artists.slice(0, 10).map((x) => <Card key={x.key} title={x.title} sub={t('Interpret')} art={<Cover id={x.cover} name={x.title} size={384} round />} onOpen={() => (x.artistId ? useUi.getState().go('spotify', `artist:${x.artistId}`) : useUi.getState().go('artist', x.key))} />)}</div></Section>}
+      <div className="mt-7 grid gap-4 min-[1000px]:grid-cols-2">
         <section className="sheet !py-5">
           <h2 className="h2 mb-3">{t('Bearbeiten')}</h2>
           <form onSubmit={(e) => { e.preventDefault(); set({ name: draft.trim() }); toast({ text: t('Name gespeichert') }) }}>

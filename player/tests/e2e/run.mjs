@@ -38,7 +38,7 @@ const groups = {
       const box = async (sel) => page.locator(sel).first().boundingBox()
       const near = (b, want, tol = 6) => Object.entries(want).forEach(([k, v]) => assert.ok(Math.abs(b[k] - v) <= tol, `${k}: ${b[k]} statt ${v}`))
       near(await box('.sidebar'), { x: 8, y: 8, width: 288, height: 784 })
-      near(await box('.hero'), { x: 316, y: 62, width: 944, height: 230 }, 12)
+      near(await box('.hero'), { x: 316, y: 62, width: 944, height: 216 }, 12)
       near(await box('.playbar'), { x: 306, y: 720, width: 966, height: 72 })
     })
     await test('Player und Text treffen die Referenzmaße', async () => {
@@ -679,10 +679,12 @@ const groups = {
         const section = (name) => here.locator('section', { has: page.getByRole('heading', { name, exact: true }) })
         await section('Zuletzt gehört').getByText('Lied 5', { exact: true }).waitFor()
         assert.equal(await section('Zuletzt gehört').getByText('Lied 5', { exact: true }).count(), 1)
-        await section('Meistgehörte Alben').getByText('Tiefdruck', { exact: true }).first().waitFor()
-        assert.match(await section('Meistgehörte Titel').locator('.card').first().innerText(), /Lied 5/)
+        assert.match(await section('Meistgehört').locator('.line-row').first().innerText(), /Lied 5/)
+        await section('Meistgehört').getByRole('radio', { name: 'Alben' }).click()
+        await section('Meistgehört').getByText('Tiefdruck', { exact: true }).waitFor()
+        await section('Meistgehört').getByRole('radio', { name: 'Titel' }).click()
         await here.getByRole('button', { name: 'Genauer mit Freigabe von Spotify' }).click()
-        await section('Meistgehörte Titel').getByText('Dauerbrenner').waitFor()
+        await section('Meistgehört').getByText('Dauerbrenner').waitFor()
         assert.equal(await sp(() => window.__remixtify.useSpotify.getState().connected), true)
       })
       await test('Verlauf enthält Spotify, Gelöschtes kommt nicht zurück', async () => {
@@ -711,11 +713,68 @@ const groups = {
         assert.equal(await page.locator('.quick-row', { hasText: 'Fuge' }).locator('.tag').first().innerText(), 'Lokal')
         await page.keyboard.press('Escape')
       })
+      await test('Player rechts: Reihenfolge ändern gilt ab dem nächsten Titel', async () => {
+        await sp(() => window.__remixtify.useSettings.getState().set({ playerDock: 'right' }))
+        const side = page.locator('.side')
+        await side.getByText('Lied 90', { exact: true }).waitFor()
+        assert.equal(await page.locator('.playbar').count(), 0)
+        const names = () => side.locator('.queue-row .font-semibold').allInnerTexts()
+        await side.getByText('Lied 11', { exact: true }).waitFor()
+        assert.deepEqual(await names(), ['Lied 9', 'Lied 10', 'Lied 11'])
+        await side.locator('.queue-row', { hasText: 'Lied 11' }).focus()
+        await page.keyboard.press('Alt+ArrowUp')
+        await until(page, () => [...document.querySelectorAll('.side .queue-row .font-semibold')].map((x) => x.textContent).join() === 'Lied 9,Lied 11,Lied 10')
+        await side.locator('.queue-row', { hasText: 'Lied 9' }).focus()
+        await page.keyboard.press('Delete')
+        await until(page, () => [...document.querySelectorAll('.side .queue-row .font-semibold')].map((x) => x.textContent).join() === 'Lied 11,Lied 10')
+        await side.getByRole('button', { name: 'Weiter' }).click()
+        await side.locator('.side-card').first().getByText('Lied 11', { exact: true }).waitFor()
+        assert.deepEqual(server.calls.findLast((c) => c.path === '/me/player/play').body.uris, ['spotify:track:t11', 'spotify:track:t10'])
+        await side.getByRole('radio', { name: 'Verlauf' }).click()
+        await side.getByRole('radio', { name: 'Als Nächstes' }).click()
+        await side.getByRole('button', { name: 'Großen Player öffnen' }).click()
+        await until(page, () => window.__remixtify.flight.active === 'player')
+        await page.keyboard.press('Escape')
+        await until(page, () => window.__remixtify.flight.active === 'bar')
+        await side.getByRole('button', { name: 'Player nach unten' }).click()
+        await page.locator('.playbar').waitFor()
+      })
+      await test('DJ-Modus misst Bass und Schlag des echten Tons der WebView', async () => {
+        await sp(() => window.__remixtify.useSettings.getState().set({ dj: true }))
+        await page.locator('.dj-backdrop').waitFor()
+        // Zwei Schläge pro Sekunde, rund 50 dB unter normaler Lautstärke.
+        const seen = await sp(async () => {
+          const a = new AudioContext()
+          await a.resume()
+          const g = a.createGain()
+          g.gain.value = 0
+          const o = a.createOscillator()
+          o.frequency.value = 60
+          o.connect(g).connect(a.destination)
+          for (let i = 0; i < 10; i++) { g.gain.setValueAtTime(0.003, a.currentTime + 0.3 + i / 2); g.gain.exponentialRampToValueAtTime(0.00001, a.currentTime + 0.5 + i / 2) }
+          o.start()
+          let beats = 0, bass = 0, up = false
+          // Nur der Schlag kann aus der Messung stammen, die Ersatzwelle kennt keinen.
+          const end = performance.now() + 5200
+          while (performance.now() < end) {
+            const v = window.__remixtify.levels.value
+            bass = Math.max(bass, v.bass)
+            if (v.beat > 0.8 && !up) beats++
+            up = v.beat > 0.8
+            await new Promise((r) => setTimeout(r, 12))
+          }
+          await a.close()
+          return { beats, bass }
+        })
+        console.log('        gemessen:', JSON.stringify(seen))
+        assert.ok(seen.beats >= 7 && seen.beats <= 11, `${seen.beats} Schläge`)
+        await sp(() => window.__remixtify.useSettings.getState().set({ dj: false }))
+      })
       await test('Mini-Player zeigt und steuert Spotify', async () => {
         const wait = app.context.waitForEvent('page')
         await sp(() => window.__remixtify.api.miniPlayer(true, false, false))
         const mini = await wait
-        await mini.getByText('Lied 90', { exact: true }).waitFor()
+        await mini.getByText('Lied 11', { exact: true }).waitFor()
         await mini.getByRole('button', { name: 'Pause' }).click()
         await until(page, () => !window.__sdk.playing())
         await mini.getByRole('button', { name: 'Wiedergabe', exact: true }).waitFor()

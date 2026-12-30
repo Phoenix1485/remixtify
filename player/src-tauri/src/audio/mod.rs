@@ -1,6 +1,7 @@
 pub mod analysis;
 pub mod dsp;
 pub mod engine;
+pub mod loopback;
 pub mod mixer;
 pub mod output;
 pub mod resample;

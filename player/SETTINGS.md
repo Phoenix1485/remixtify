@@ -18,6 +18,8 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | | Preset | 10 mitgelieferte, eigene | Neutral | |
 | | Vorverstärker, Limiter | an, aus | an | |
 | | Effekt | Ohne, Raum, Weite, Kassette, Nachtmodus, 0–100 % | Ohne | |
+| Allgemein | Player-Position | Unten, Rechts | Unten | |
+| | DJ-Modus | an, aus | aus | |
 | Texte | Aufdeckung, Bewegung, Farbe | je Ansicht, 32 Kombinationen | Maske, Anheben | ja |
 | | Schriftgröße | 70–160 % | 100 % | ja |
 | | Bewegungsstärke | 0–150 % | 100 % | ja |

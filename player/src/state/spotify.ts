@@ -15,7 +15,7 @@ export interface SpAlbum extends Ref { images: Img[]; artists: Ref[]; release_da
 export interface SpTrack { id: string | null; uri: string; name: string; artists: Ref[]; album?: SpAlbum; duration_ms: number; explicit?: boolean; is_playable?: boolean }
 export interface SpArtist extends Ref { images: Img[] }
 export interface SpPlaylist extends Ref { images: Img[] | null; description?: string | null; owner?: { id: string; display_name?: string | null }; items?: { total: number }; tracks?: { total: number } }
-export interface Me { id: string; display_name: string | null }
+export interface Me { id: string; display_name: string | null; images?: Img[]; followers?: { total: number }; external_urls?: { spotify?: string } }
 export interface Page<T> { items: (T | null)[]; total?: number; next: string | null }
 
 export interface Now {
@@ -64,7 +64,8 @@ export const webLink = (uri: string) => `https://open.spotify.com/${uri.split(':
 export const idOf = (uri: string) => uri.split(':').pop() ?? ''
 const pathOf = (url: string) => {
   const u = new URL(url)
-  return u.pathname.replace(/^\/v1/, '') + u.search
+  // Je nach Zugang steht vor der Version noch ein Abschnitt.
+  return u.pathname.replace(/^.*?\/v1(?=\/)/, '') + u.search
 }
 
 /** Behält geladene Seiten bis zum Trennen, damit Zurückgehen ohne neue Anfrage klappt. */
@@ -96,21 +97,25 @@ async function all<T>(path: string, max: number, pick?: (v: never) => Page<T>) {
   return out
 }
 
+/** Jede Liste lädt für sich. Verweigert Spotify eine davon, bleiben die übrigen sichtbar. */
 export async function loadLibrary() {
-  useSpotify.setState({ libraryError: null })
-  try {
-    const [me, liked, playlists, albums, artists] = await Promise.all([
-      read<Me>('/me'),
-      read<{ total: number }>('/me/tracks?limit=1'),
-      all<SpPlaylist>('/me/playlists?limit=50', 500),
-      all<{ album: SpAlbum }>('/me/albums?limit=50', 500),
-      all<SpArtist>('/me/following?type=artist&limit=50', 200, (v: { artists: Page<SpArtist> }) => v.artists),
-    ])
-    if (!useSpotify.getState().connected) return
-    useSpotify.setState({ me, likedTotal: liked.total, playlists, albums: albums.map((x) => x.album), artists })
-  } catch (e) {
-    useSpotify.setState({ libraryError: message(e) })
+  const problems: string[] = []
+  const part = async <T,>(name: string, work: Promise<T>, apply: (v: T) => Partial<Store>) => {
+    try {
+      const v = await work
+      if (useSpotify.getState().connected) useSpotify.setState(apply(v))
+    } catch (e) {
+      problems.push(`${name}: ${t(message(e))}`)
+    }
   }
+  await Promise.all([
+    part(t('Profil'), read<Me>('/me'), (me) => ({ me })),
+    part(t('Lieblingssongs'), read<{ total: number }>('/me/tracks?limit=1'), (x) => ({ likedTotal: x.total })),
+    part(t('Playlists'), all<SpPlaylist>('/me/playlists?limit=50', 500), (playlists) => ({ playlists })),
+    part(t('Alben'), all<{ album: SpAlbum }>('/me/albums?limit=50', 500), (x) => ({ albums: x.map((y) => y.album) })),
+    part(t('Interpreten'), all<SpArtist>('/me/following?type=artist&limit=50', 200, (v: { artists: Page<SpArtist> }) => v.artists), (artists) => ({ artists })),
+  ])
+  useSpotify.setState({ libraryError: problems.length ? problems.join(' ') : null })
 }
 
 // Wiedergabe über das Web Playback SDK
@@ -171,6 +176,11 @@ const numbers = new Map<string, number>()
 const facts = new Map<number, Loose>()
 const pictures = new Map<string, string>()
 let queued: Loose[] = []
+/** Von Hand geänderte Reihenfolge. Spotify nimmt sie erst beim nächsten Titel an, sonst würde der laufende abreißen. */
+let plan: Loose[] | null = null
+let earlier: Loose[] | null = null
+/** Was nach den bekannten Titeln aus Playlist oder Album noch folgt. */
+let tail: string[] = []
 let shown: SdkState | null = null
 
 /** Macht aus einem Spotify-Titel einen gewöhnlichen, damit alle Ansichten ohne Sonderwege damit arbeiten. */
@@ -202,7 +212,7 @@ export function factsOf(track: Track) {
   const x = facts.get(track.id)
   return { artist: x?.artists[0] ? ref(x.artists[0]) : null, album: x?.album?.uri ? ref(x.album) : null }
 }
-const following = (s: SdkState): Loose[] => (queued.length ? queued : s.track_window.next_tracks)
+const following = (s: SdkState): Loose[] => plan ?? (queued.length ? queued : s.track_window.next_tracks)
 
 let told = ''
 
@@ -254,6 +264,28 @@ async function enrich(uri: string) {
   }
 }
 
+async function findTail() {
+  tail = []
+  const context = shown?.context?.uri ?? ''
+  const [, kind, id] = context.split(':')
+  const last = (queued.at(-1) ?? shown?.track_window.next_tracks.at(-1))?.uri
+  if (!last || shown?.shuffle || (kind !== 'playlist' && kind !== 'album')) return
+  try {
+    const rows = await all<{ item?: { uri: string } | null; track?: { uri: string } | null; uri?: string }>(kind === 'album' ? `/albums/${id}/tracks?limit=50` : `/playlists/${id}/items?limit=50`, 500)
+    const uris = rows.flatMap((x) => x.item?.uri ?? x.track?.uri ?? x.uri ?? [])
+    if (shown?.context?.uri === context) tail = uris.slice(uris.lastIndexOf(last) + 1).slice(0, 100)
+  } catch {
+    // Ohne den Rest endet die Liste nach den bekannten Titeln.
+  }
+}
+
+/** Übergibt die eigene Reihenfolge an Spotify. */
+function takePlan() {
+  const uris = [...(plan ?? []).map((x) => x.uri), ...tail]
+  plan = earlier = null
+  if (uris.length) void spotify.play({ uris: uris.slice(0, 300), shuffle: false })
+}
+
 let stopping = false
 const REPEAT = ['off', 'all', 'one'] as const
 let stamp = 0
@@ -261,6 +293,7 @@ let stamp = 0
 function release() {
   shown = null
   queued = []
+  plan = null
   if (external.current !== spotify) return
   endForeign()
   tell(null)
@@ -282,6 +315,7 @@ function receive(s: SdkState | null) {
   }
   const active = before.active || (now.playing && performance.now() - left > 1500)
   const fresh = before.now?.uri !== now.uri
+  if (fresh && plan && before.now) return takePlan()
   useSpotify.setState({ now, active, loading: false, ...(fresh ? { liked: false } : {}) })
   if (active) {
     const entering = external.current !== spotify
@@ -363,6 +397,7 @@ export interface What { context?: string; uri?: string; uris?: string[]; shuffle
 export const spotify: External & { play: (what: What) => Promise<void>; enqueue: (uri: string) => void } = {
   play: async ({ shuffle, ...what }: What) => {
     left = -Infinity
+    plan = null
     // Muss noch im Klick passieren, sonst blockiert die WebView den Ton.
     guard(sdk?.activateElement?.())
     useSpotify.setState({ loading: true })
@@ -385,7 +420,23 @@ export const spotify: External & { play: (what: What) => Promise<void>; enqueue:
     }
   },
   toggle: () => guard(useSpotify.getState().now?.playing ? sdk?.pause() : sdk?.resume()),
-  next: () => guard(sdk?.nextTrack()),
+  next: () => (plan ? takePlan() : guard(sdk?.nextTrack())),
+  edit: (op) => {
+    if (!shown) return
+    const now = following(shown)
+    if (op.op === 'undo') plan = earlier
+    else if (op.op !== 'clear') {
+      const at = useSession.getState().queue.upcoming.findIndex((e) => e.id === op.id)
+      if (at < 0) return
+      const next = [...now]
+      const [x] = next.splice(at, 1)
+      if (op.op === 'move') next.splice(op.index, 0, x!)
+      if (!plan) void findTail()
+      earlier = now
+      plan = next
+    }
+    publish()
+  },
   previous: () => guard(sdk?.previousTrack()),
   seek: (ms: number) => {
     const { now } = useSpotify.getState()

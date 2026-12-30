@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, message } from '@/lib/api'
+import { api, message, type QueueEdit } from '@/lib/api'
 import { clock } from '@/lib/clock'
 import { t } from '@/lib/i18n'
 import type { AudioSettings, Entry, Playback, PlayContext, Queue, Repeat, Timer, Track } from '@/lib/types'
@@ -63,7 +63,7 @@ const fail = (e: unknown) => void toast({ text: message(e), tone: 'error' })
 const cycle: Record<Repeat, Repeat> = { off: 'all', all: 'one', one: 'off' }
 
 /** Bedienung einer fremden Quelle, solange sie die Wiedergabeleiste belegt. */
-export interface External { toggle: () => void; next: () => void; previous: () => void; seek: (ms: number) => void; shuffle: () => void; repeat: () => void; like: () => unknown; jump: (track: Track) => void; leave: () => void; stopAtEnd: (on: boolean) => void }
+export interface External { toggle: () => void; next: () => void; previous: () => void; seek: (ms: number) => void; shuffle: () => void; repeat: () => void; like: () => unknown; jump: (track: Track) => void; leave: () => void; stopAtEnd: (on: boolean) => void; edit: (op: QueueEdit) => void }
 export const external: { current: External | null } = { current: null }
 
 /** Spielt Titel, die nicht aus der eigenen Bibliothek kommen. Die Quelle trägt sich beim Laden ein. */
@@ -82,11 +82,18 @@ export function showForeign(source: External, x: Foreign) {
   external.current = source
   guests.clear()
   for (const y of [...x.past, ...x.upcoming, x.track]) guests.set(y.id, y)
-  const entry = (y: Track): Entry => ({ id: y.id, trackId: y.id, manual: false })
+  // Steht ein Titel mehrfach in der Liste, braucht jeder Eintrag eine eigene Nummer.
+  const seen = new Map<number, number>()
+  const entry = (y: Track): Entry => {
+    const n = seen.get(y.id) ?? 0
+    seen.set(y.id, n + 1)
+    return { id: y.id - n * 1e6, trackId: y.id, manual: false }
+  }
+  const current = entry(x.track)
   clock.sync(x.positionMs, x.durationMs, 1, x.playing)
   useSession.setState({
     foreign: x.track, trackId: x.track.id, entryId: x.track.id, context: x.context, playing: x.playing, loading: false, durationMs: x.durationMs, speed: 1, shuffle: x.shuffle, repeat: x.repeat,
-    queue: { current: entry(x.track), manual: [], past: x.past.map(entry), upcoming: x.upcoming.map(entry), context: x.context },
+    queue: { current, manual: [], past: x.past.map(entry), upcoming: x.upcoming.map(entry), context: x.context },
   })
 }
 
@@ -126,8 +133,14 @@ export const player = {
     }
   },
   nudge: (delta: number) => player.seek(clock.now() + delta),
+  edit: (op: QueueEdit) => {
+    if (external.current) external.current.edit(op)
+    else void api.editQueue(op).catch(fail)
+  },
   jump: (entry: number) => {
-    const guest = external.current && trackById(entry)
+    const { queue } = useSession.getState()
+    const hit = external.current && [...queue.upcoming, ...queue.past].find((e) => e.id === entry)
+    const guest = hit && trackById(hit.trackId)
     if (guest) external.current!.jump(guest)
     else void api.transport('jump', entry).catch(fail)
   },

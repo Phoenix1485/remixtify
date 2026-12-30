@@ -399,6 +399,8 @@ pub fn set_device(app: S, id: Option<String>) -> R<String> {
 #[tauri::command(async)]
 pub fn want_levels(app: S, on: bool) {
     app.player.want_levels(on);
+    app.levels.store(on, Ordering::Relaxed);
+    app.sync_loopback();
 }
 
 #[tauri::command(async)]
@@ -566,6 +568,7 @@ pub fn foreign_status(app: S, now: Option<ForeignNow>) {
         })
     });
     app.push_discord();
+    app.sync_loopback();
 }
 
 /// Übernimmt Wiedergaben aus dem Verlauf von Spotify, sofern der Hörverlauf geführt werden darf.

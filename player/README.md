@@ -41,7 +41,7 @@ npm run bench        # misst Start, Speicher, CPU, GPU und Bildzeiten
 
 **Klang** · Equalizer Basic (6 Bänder) und Pro (8 Bänder mit Frequenz, Verstärkung, Güte), Spektrum, eigene Presets, Vorverstärker, Limiter, vier Effekte, Lautheitsangleichung, Crossfade, Beatmatching, Übergangseditor mit elf Voreinstellungen und Vorschau, Erkennung von Tempo und Tonart.
 
-**Darstellung** · 30 Player-Designs, 14 Kinomodi, wortgenaue Texte mit 32 Kombinationen, Farben aus dem Cover, Design-Editor, Themes als JSON, Modi Liquid Glass, Classic, OLED Schwarz und Performance, Deutsch und Englisch.
+**Darstellung** · 30 Player-Designs, 14 Kinomodi, wortgenaue Texte mit 32 Kombinationen, Farben aus dem Cover, Design-Editor, Themes als JSON, DJ-Modus im Takt der Musik, Player unten oder rechts, Modi Liquid Glass, Classic, OLED Schwarz und Performance, Deutsch und Englisch.
 
 **Spotify** · Anmelden und die eigenen Playlists, Alben, Interpreten und Lieblingssongs direkt in der App hören, dazu Suche im Katalog, Herz, Warteschlange und Gerätewechsel. Songtexte, Player-Designs, Kinomodi, Verlauf, Rückblick, Mini-Player und Discord-Status gelten auch hier, die Suche findet lokale Musik und Spotify zusammen. Nötig sind Premium und eine eigene Client-ID, die App führt durch die Einrichtung.
 

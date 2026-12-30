@@ -5,7 +5,7 @@ Stand 30. Dezember 2026. Alle Phasen aus ROADMAP.md sind umgesetzt.
 | Phase | Stand | Nachweis |
 |---|---|---|
 | 0 Analyse | fertig | 27 Referenzbilder verglichen, Developer Policy gelesen. TikTok ohne Anmeldung nicht abrufbar |
-| 1 Audiokern | fertig | 27 Rust-Tests im Audiokern, 80 insgesamt |
+| 1 Audiokern | fertig | 27 Rust-Tests im Audiokern, 82 insgesamt |
 | 2 Sitzung und Daten | fertig | Neustart-Test, Migrationen |
 | 3 Quellen | fertig, Spotify und Discord ohne echtes Konto | Gegenserver-Tests, E2E `spotify`, echtes SDK bis zur Anmeldung |
 | 4 Fenster und Layout | fertig | Geometrietest |

@@ -40,6 +40,9 @@ pub struct App {
     pub discord: Discord,
     pub meter: perf::Meter,
     pub updates: update::Updates,
+    /// Ob eine sichtbare Ansicht Pegel braucht.
+    pub levels: AtomicBool,
+    pub loopback: audio::loopback::Loopback,
     /// Gesetzt, solange eine fremde Quelle spielt oder pausiert.
     pub foreign: Mutex<Option<Option<discord::Status>>>,
     pub data: PathBuf,
@@ -54,6 +57,12 @@ pub struct App {
 impl App {
     pub fn analyse(&self) {
         let _ = self.analyse.send(());
+    }
+
+    /// Gemessen wird nur, solange eine fremde Quelle spielt und jemand hinsieht.
+    pub fn sync_loopback(&self) {
+        let playing = matches!(&*self.foreign.lock().unwrap(), Some(Some(_)));
+        self.loopback.set(playing && self.levels.load(Ordering::Relaxed));
     }
 
     pub fn push_discord(&self) {
@@ -167,6 +176,11 @@ pub fn run() {
             let _ = analyse.send(());
 
             let hd = h.clone();
+            let loopback = audio::loopback::Loopback::default();
+            let hl = h.clone();
+            loopback.run(move |l| {
+                let _ = hl.emit("levels", l);
+            });
             tauri_app.manage(App {
                 db: db.clone(),
                 player: player.clone(),
@@ -178,6 +192,8 @@ pub fn run() {
                 meter: Default::default(),
                 updates: Default::default(),
                 foreign: Default::default(),
+                levels: Default::default(),
+                loopback: loopback.clone(),
                 data: data.clone(),
                 cancel_scan: Default::default(),
                 minimized: Default::default(),
@@ -187,6 +203,8 @@ pub fn run() {
             });
 
             let window = windows::main(&h)?;
+            let target = loopback.clone();
+            windows::on_browser_process(&window, move |id| target.target(id));
             #[cfg(windows)]
             let hwnd = window.hwnd().ok().map(|w| w.0);
             #[cfg(not(windows))]
