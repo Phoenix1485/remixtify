@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Dialog, Field } from '@/components/ui'
-import { api, message } from '@/lib/api'
-import { clockTime } from '@/lib/format'
+import { api } from '@/lib/api'
+import { clockTime, count } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import type { Playlist, Track } from '@/lib/types'
 import { useDialog, type DialogState } from '@/state/actions'
@@ -9,8 +9,10 @@ import { useLibrary } from '@/state/library'
 import { player } from '@/state/session'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
+import { Buttons, Problem, useSubmit } from './form'
+import { CloseForm, RemoteForm, SmartForm, TagForm } from './ListDialogs'
 
-const TITLES = { playlist: 'Neue Playlist', feed: 'Podcast abonnieren', lyrics: 'Songtext', timer: 'Sleep-Timer', update: 'Update installieren', bookmark: 'Lesezeichen setzen' } as const
+const TITLES = { playlist: 'Neue Playlist', feed: 'Podcast abonnieren', lyrics: 'Songtext', timer: 'Sleep-Timer', update: 'Update installieren', bookmark: 'Lesezeichen setzen', remote: 'Neue Playlist bei Spotify', smart: 'Intelligente Playlist', tags: 'Tags bearbeiten', close: 'Soll die Musik weiterlaufen?' } as const
 
 export function Dialogs() {
   const { state, open } = useDialog()
@@ -20,9 +22,18 @@ export function Dialogs() {
   const close = () => open(null)
   if (!shown) return null
   const title = shown.kind === 'playlist' && shown.playlist ? t('Playlist bearbeiten') : t(TITLES[shown.kind])
-  const text = { playlist: undefined, feed: t('Füge die Adresse des RSS-Feeds ein. Folgen werden erst beim Abspielen geladen.'), lyrics: undefined, timer: t('Die Musik blendet in den letzten zehn Sekunden aus.'), update: shown.kind === 'update' ? t('Version {x} ist geladen und geprüft. Remixtify schließt sich, installiert sie und öffnet sich wieder. Bibliothek und Einstellungen bleiben.', { x: shown.version }) : undefined, bookmark: shown.kind === 'bookmark' ? `${shown.track.title}, ${clockTime(shown.at)}` : undefined }[shown.kind]
+  const text = {
+    remote: t('Sie erscheint auch in Spotify und ist zuerst privat.'), smart: t('Der Inhalt folgt aus Regeln und bleibt von selbst aktuell.'),
+    tags: shown.kind === 'tags' ? (shown.tracks.length === 1 ? undefined : t('{n}. Leere Felder mit „Verschieden“ bleiben, wie sie sind.', { n: count(shown.tracks.length, 'Titel', 'Titel') })) : undefined,
+    close: t('Remixtify bleibt dann im Infobereich neben der Uhr. Ein Klick auf das Symbol öffnet das Fenster wieder.'),
+    playlist: undefined, feed: t('Füge die Adresse des RSS-Feeds ein. Folgen werden erst beim Abspielen geladen.'), lyrics: undefined, timer: t('Die Musik blendet in den letzten zehn Sekunden aus.'), update: shown.kind === 'update' ? t('Version {x} ist geladen und geprüft. Remixtify schließt sich, installiert sie und öffnet sich wieder. Bibliothek und Einstellungen bleiben.', { x: shown.version }) : undefined, bookmark: shown.kind === 'bookmark' ? `${shown.track.title}, ${clockTime(shown.at)}` : undefined,
+  }[shown.kind]
   return (
-    <Dialog open={state !== null} onClose={close} title={title} text={text}>
+    <Dialog open={state !== null} onClose={close} title={title} text={text} wide={shown.kind === 'smart' || shown.kind === 'tags'}>
+      {shown.kind === 'remote' && <RemoteForm tracks={shown.tracks} close={close} />}
+      {shown.kind === 'smart' && <SmartForm key={shown.playlist?.id ?? 'new'} playlist={shown.playlist} close={close} />}
+      {shown.kind === 'tags' && <TagForm key={shown.tracks.map((x) => x.id).join()} tracks={shown.tracks} close={close} />}
+      {shown.kind === 'close' && <CloseForm close={close} />}
       {shown.kind === 'playlist' && <PlaylistForm key={shown.playlist?.id ?? 'new'} playlist={shown.playlist} tracks={shown.tracks} close={close} />}
       {shown.kind === 'feed' && <FeedForm close={close} />}
       {shown.kind === 'lyrics' && <LyricsForm key={shown.track.id} track={shown.track} close={close} />}
@@ -32,30 +43,6 @@ export function Dialogs() {
     </Dialog>
   )
 }
-
-function useSubmit(run: () => Promise<void>, close: () => void) {
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      await run()
-      close()
-    } catch (err) {
-      setError(message(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { error, busy, submit }
-}
-
-const Buttons = ({ close, busy, label, disabled }: { close: () => void; busy: boolean; label: string; disabled?: boolean }) => (
-  <div className="mt-5 flex justify-end gap-2.5"><button type="button" className="btn btn-quiet press" onClick={close}>{t('Abbrechen')}</button><button type="submit" className="btn btn-primary press" disabled={busy || disabled}>{busy ? t('Einen Moment') : label}</button></div>
-)
-const Problem = ({ text }: { text: string | null }) => (text ? <p role="alert" className="mt-2 text-[color:var(--danger)]">{text}</p> : null)
 
 function PlaylistForm({ playlist, tracks, close }: { playlist: Playlist | null; tracks: number[]; close: () => void }) {
   const [name, setName] = useState(playlist?.name ?? '')

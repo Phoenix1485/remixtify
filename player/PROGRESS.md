@@ -28,6 +28,9 @@ Stand 30. Dezember 2026. Alle Phasen aus ROADMAP.md sind umgesetzt.
 - M4B-Kapitel fehlten, der Container-Leser liefert sie nicht. Eigener Leser für die Nero-Liste.
 - Testfenster lag sichtbar auf dem Bildschirm. Jetzt außerhalb, mit Prüfung bei jedem Start.
 - Beim schnellen erneuten Öffnen der Schnellsuche blieb der alte Suchbegriff stehen.
+- Die Speichermessung lief endlos, wenn Windows eine Prozessnummer neu vergeben hatte. Kinder zählen jetzt nur noch einmal und nie, wenn sie älter sind als ihre Eltern.
+- Zwei schnelle Änderungen am Equalizer konnten sich gegenseitig überschreiben.
+- Knöpfe der Leiste lagen zwischen 1100 und 1366 Pixeln übereinander.
 - Die Vinylrillen wurden pro Bild neu gezeichnet. Seitenleiste und Bibliothek waren nicht virtualisiert.
 
 ## Offen für dich

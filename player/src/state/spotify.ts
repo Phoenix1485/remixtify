@@ -228,12 +228,14 @@ const following = (s: SdkState): Loose[] => plan ?? (queued.length ? queued : s.
 
 let told = ''
 
-/** Discord braucht nur Titelwechsel, Pause und Sprünge, nicht jede Aktualisierung. */
+/** Discord, Infobereich und Handy brauchen nur echte Änderungen, nicht jede Aktualisierung. */
 function tell(x: Foreign | null) {
-  const key = x ? `${x.track.id}|${x.playing}|${Math.round((Date.now() - x.positionMs) / 4000)}` : ''
+  const { liked } = useSpotify.getState()
+  const next = (x?.upcoming ?? []).slice(0, 12).map((y) => ({ id: y.id, title: y.title, artist: y.artist, cover: y.cover }))
+  const key = x ? `${x.track.id}|${x.playing}|${Math.round((Date.now() - x.positionMs) / 4000)}|${x.track.cover}|${liked}|${x.shuffle}|${x.repeat}|${next.map((y) => y.id + (y.cover ?? '')).join()}` : ''
   if (key === told) return
   told = key
-  void api.foreignStatus(x && { title: x.track.title, artist: x.track.artist, album: x.track.album, positionMs: x.positionMs, durationMs: x.durationMs, playing: x.playing }).catch(() => {})
+  void api.foreignStatus(x && { title: x.track.title, artist: x.track.artist, album: x.track.album, positionMs: x.positionMs, durationMs: x.durationMs, playing: x.playing, cover: x.track.cover, liked, shuffle: x.shuffle, repeat: x.repeat, next }).catch(() => {})
 }
 
 function publish() {
@@ -535,6 +537,14 @@ export async function addToPlaylist(playlist: SpPlaylist, tracks: Track[]) {
   } catch (e) {
     fail(e)
   }
+}
+
+export async function createSpotifyPlaylist(name: string, description: string, tracks: Track[]) {
+  const made = await api.spotifyControl<SpPlaylist>('create', { name, description })
+  if (tracks.length) await api.spotifyControl('add', { playlist: made.id, uris: tracks.map((x) => x.uri) })
+  // Spotify nennt die neue Playlist nicht immer sofort in der Liste, deshalb steht sie gleich vorn.
+  useSpotify.setState((s) => ({ playlists: [made, ...s.playlists.filter((p) => p.id !== made.id)] }))
+  return made
 }
 
 export async function likeTracks(tracks: Track[]) {

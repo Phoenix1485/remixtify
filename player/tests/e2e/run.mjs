@@ -6,7 +6,15 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
 import { launch } from './app.mjs'
+
+/** Bilder zur Sichtkontrolle, nur wenn SHOTS einen Ordner nennt. */
+const photo = async (page, name) => {
+  if (!process.env.SHOTS) return
+  await page.waitForTimeout(700)
+  await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) })
+}
 
 const results = []
 const test = async (name, fn) => {
@@ -25,6 +33,37 @@ const until = (page, f, a, timeout = 8000) => page.waitForFunction(f, a, { timeo
 const stage = (page, s) => ev(page, (x) => window.__remixtify.useUi.getState().setStage(x), s)
 const go = (page, view, id) => ev(page, ([v, i]) => window.__remixtify.useUi.getState().go(v, i), [view, id])
 const set = (page, patch) => ev(page, (p) => window.__remixtify.useSettings.getState().set(p), patch)
+/** Knöpfe der Leiste dürfen sich in keiner Breite überlagern, auch nicht mit breiter Seitenleiste und laufendem Timer. */
+const barFits = async (app) => {
+  const { page } = app
+  await ev(page, () => window.__remixtify.player.timer({ kind: 'until', endsAt: Date.now() + 3600000 }))
+  await page.getByRole('button', { name: 'Timer abbrechen' }).first().waitFor()
+  const bad = []
+  for (const sidebarWidth of [288, 360]) {
+    await set(page, { sidebarWidth })
+    for (const w of [760, 900, 1024, 1099, 1100, 1180, 1280, 1366, 1440, 1920]) {
+      await app.size(w, 800)
+      await page.waitForTimeout(150)
+      bad.push(...(await ev(page, ([w, side]) => {
+        const bar = document.querySelector('.playbar')
+        const frame = bar.getBoundingClientRect()
+        const all = [...bar.querySelectorAll('button, .seek, .slider')].map((e) => ({ name: e.getAttribute('aria-label') ?? (e.textContent || e.className), r: e.getBoundingClientRect() })).filter((x) => x.r.width && x.r.height)
+        const out = all.filter((x) => x.r.right > frame.right || x.r.left < frame.left).map((x) => `${w}/${side}: ${x.name} ragt heraus`)
+        all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
+          const [x, y] = [Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top)]
+          if (x > 1 && y > 1) out.push(`${w}/${side}: ${a.name} auf ${b.name}`)
+        }))
+        const title = bar.querySelector('.font-semibold').getBoundingClientRect().width
+        if (title < 40) out.push(`${w}/${side}: Titel nur ${Math.round(title)} px breit`)
+        return out
+      }, [w, sidebarWidth])))
+    }
+  }
+  await set(page, { sidebarWidth: 288 })
+  await app.size(1280, 800)
+  await ev(page, () => window.__remixtify.player.timer(null))
+  assert.deepEqual(bad, [])
+}
 /** Fehler, die nicht aus der App stammen, sondern aus dem Testaufbau. */
 const clean = (app) => assert.deepEqual(app.errors, [])
 
@@ -38,7 +77,7 @@ const groups = {
       const box = async (sel) => page.locator(sel).first().boundingBox()
       const near = (b, want, tol = 6) => Object.entries(want).forEach(([k, v]) => assert.ok(Math.abs(b[k] - v) <= tol, `${k}: ${b[k]} statt ${v}`))
       near(await box('.sidebar'), { x: 8, y: 8, width: 288, height: 784 })
-      near(await box('.hero'), { x: 316, y: 62, width: 944, height: 216 }, 12)
+      near(await box('.hero'), { x: 316, y: 62, width: 944, height: 144 }, 12)
       near(await box('.playbar'), { x: 306, y: 720, width: 966, height: 72 })
     })
     await test('Player und Text treffen die Referenzmaße', async () => {
@@ -418,6 +457,36 @@ const groups = {
       await ev(page, ([id, p]) => window.__remixtify.api.relink(id, p), [id, to])
       await until(page, (id) => !window.__remixtify.useLibrary.getState().byId.get(id).missing, id)
     })
+    await test('Tags bearbeiten: einzeln, für ein Album, während der Titel läuft', async () => {
+      // Die eben verschobene Datei liest der nächste Durchlauf einmal neu ein.
+      await ev(page, () => window.__remixtify.api.rescan())
+      await app.play('Zwei', 2)
+      const own = (title) => ev(page, (t) => window.__remixtify.useLibrary.getState().music.filter((x) => x.title === t).map((x) => ({ id: x.id, artist: x.artist, year: x.year, cover: x.cover, analysed: x.analysed, uri: x.uri })), title)
+      const [two] = await own('Zwei')
+      await go(page, 'track', String(two.id))
+      const here = page.locator('.page:not(.page-out)')
+      await here.getByRole('button', { name: 'Mehr' }).click()
+      await page.getByRole('menuitem', { name: 'Tags bearbeiten' }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Interpret', { exact: true }).fill('Neue Stimme')
+      await dialog.getByLabel('Jahr').fill('2021')
+      await photo(page, 'tags')
+      await dialog.getByRole('button', { name: 'In die Dateien schreiben' }).click()
+      await dialog.waitFor({ state: 'detached' })
+      await until(page, (id) => window.__remixtify.useLibrary.getState().byId.get(id).artist === 'Neue Stimme', two.id)
+      assert.equal(await ev(page, () => window.__remixtify.useSession.getState().playing), true)
+      const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', two.uri]).toString()).format.tags
+      assert.equal(Object.entries(probe).find(([k]) => k.toLowerCase() === 'artist')[1], 'Neue Stimme')
+      // Mehrere Formate auf einmal, mit Cover.
+      const all = [...(await own('Eins')), ...(await own('Drei')), ...(await own('Fünf'))]
+      const art = await ev(page, (p) => window.__remixtify.api.coverFromFile(p), cover)
+      const failed = await ev(page, ([ids, art]) => window.__remixtify.api.writeTags(ids, { album: 'Zusammen' }, art), [all.map((x) => x.id), art])
+      assert.deepEqual(failed, [])
+      await until(page, () => window.__remixtify.useLibrary.getState().music.filter((x) => x.album === 'Zusammen' && x.cover).length === 3)
+      for (const title of ['Eins', 'Drei', 'Fünf']) await app.play(title, 5)
+      const report = await ev(page, () => window.__remixtify.api.rescan().then((r) => r[0].report))
+      assert.deepEqual([report.added, report.updated, report.missing], [0, 0, 0])
+    })
     await test('Hörbuch merkt die Stelle, Lesezeichen und Tempo greifen', async () => {
       const id = await ev(page, () => { const L = window.__remixtify; const b = L.useLibrary.getState().tracks.find((x) => x.kind === 'chapter'); L.player.play({ kind: 'book', id: 'b', title: 'Buch' }, [b], 0); return b.id })
       await until(page, (id) => window.__remixtify.useSession.getState().trackId === id && window.__remixtify.useSession.getState().playing, id)
@@ -463,7 +532,7 @@ const groups = {
     const { page } = app
     const sizes = [[1280, 720], [1280, 800], [1366, 768], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160], [1024, 768], [390, 844]]
     await app.play('Scherbenlicht', 20)
-    const views = ['home', 'library', 'liked', 'search', 'history', 'local', 'settings', 'themes', 'podcasts', 'books', 'profile', 'spotify']
+    const views = ['home', 'library', 'liked', 'search', 'history', 'local', 'settings', 'podcasts', 'books', 'profile', 'spotify']
     await test('Neun Fenstergrößen: kein Überlauf, Leiste und Wiedergabetaste sichtbar', async () => {
       const bad = []
       for (const [w, h] of sizes) {
@@ -510,6 +579,32 @@ const groups = {
         await ev(page, () => window.__remixtify.useUi.getState().setPanel(null))
       }
     })
+    await test('Leiste: keine Überlagerung, Menü enthält alle Wege', async () => {
+      await app.play('Scherbenlicht', 5)
+      await barFits(app)
+      const more = page.locator('.playbar').getByRole('button', { name: 'Mehr' })
+      const item = (name) => page.getByRole('menuitem', { name })
+      await more.click()
+      await item('DJ-Modus').click()
+      assert.equal(await ev(page, () => window.__remixtify.useSettings.getState().dj), true)
+      await set(page, { dj: false })
+      await more.click()
+      await item('Ausgabegerät').hover()
+      await item(/^Systemstandard/).waitFor()
+      await item('Dieser Titel').hover()
+      await item('Zum Album').waitFor()
+      const menu = await page.locator('.menu').first().evaluate((e) => ({ over: e.scrollHeight - e.clientHeight, top: e.getBoundingClientRect().top }))
+      assert.ok(menu.over <= 1 && menu.top >= 0, JSON.stringify(menu))
+      await item('Großer Player').click()
+      await until(page, () => window.__remixtify.flight.active === 'player')
+      await stage(page, 'none')
+      await until(page, () => window.__remixtify.flight.active === 'bar')
+      await more.click()
+      await item('Player nach rechts').click()
+      await page.locator('.side').waitFor()
+      await set(page, { playerDock: 'bottom' })
+      await page.locator('.playbar').waitFor()
+    })
     await test('Berührungsziele auf dem Handy mindestens 44 px', async () => {
       await app.size(390, 844)
       await go(page, 'home')
@@ -534,7 +629,7 @@ const groups = {
       await page.getByRole('button', { name: 'Lieblingssongs' }).first().waitFor()
     })
     await test('Alle 30 Player-Designs übersetzen und zeichnen', async () => {
-      await go(page, 'themes')
+      await go(page, 'settings', 'darstellung')
       await until(page, () => document.querySelectorAll('.look-tile img').length === 30, null, 30000)
       const flat = await ev(page, async () => {
         const out = []
@@ -605,6 +700,63 @@ const groups = {
         await bar.getByRole('button', { name: 'Zu Lieblingssongs' }).click()
         await bar.getByRole('button', { name: 'Aus Lieblingssongs entfernen' }).waitFor()
         assert.ok(server.calls.some((c) => c.method === 'PUT' && c.path === '/me/library' && c.query.uris === 'spotify:track:t3'))
+      })
+      await test('Eine Bibliothek für beide Quellen, Lieblingssongs nur einmal', async () => {
+        const side = page.locator('.sidebar')
+        await side.getByText('Küchenradio', { exact: true }).waitFor()
+        await side.locator('.lib-row', { hasText: 'Nachtfahrt' }).getByLabel('Von Spotify').first().waitFor()
+        await sp(() => window.__remixtify.useUi.getState().go('home'))
+        await page.locator('.hero').waitFor()
+        await photo(page, 'spotify-start')
+        assert.equal(await page.getByText('Lieblingssongs', { exact: true }).count(), 2)
+        await side.getByRole('button', { name: 'Lieblingssongs' }).click()
+        const here = page.locator('.page:not(.page-out)')
+        await here.getByRole('radio', { name: 'Spotify' }).click()
+        await here.getByText('Lied 2', { exact: true }).waitFor()
+        await here.getByRole('radio', { name: 'Lokal' }).click()
+        await here.getByText('Nachtfähre', { exact: true }).waitFor()
+        await side.getByRole('radio', { name: 'Spotify' }).click()
+        await side.getByText('Küchenradio', { exact: true }).waitFor({ state: 'detached' })
+        await side.getByRole('radio', { name: 'Alle' }).click()
+        await sp(() => window.__remixtify.useUi.getState().go('library'))
+        await here.locator('.lib-row', { hasText: 'Nachtfahrt' }).first().waitFor()
+        await photo(page, 'spotify-bibliothek')
+      })
+      await test('Neue Playlist landet bei Spotify, wenn man das wählt', async () => {
+        await page.locator('.sidebar').getByRole('button', { name: 'Hinzufügen' }).click()
+        await page.getByRole('menuitem', { name: 'Neue lokale Playlist' }).waitFor()
+        await page.getByRole('menuitem', { name: 'Neue Playlist bei Spotify' }).click()
+        await page.getByRole('dialog').getByLabel('Name').fill('Vom PC')
+        await page.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click()
+        await page.locator('.sidebar').getByText('Vom PC', { exact: true }).waitFor()
+        const made = server.calls.find((c) => c.path === '/me/playlists')
+        assert.deepEqual([made.method, made.body.name, made.body.public], ['POST', 'Vom PC', false])
+        await sp(() => window.__remixtify.useUi.getState().go('spotify', 'playlist:p1'))
+        await page.getByRole('heading', { name: 'Nachtfahrt' }).waitFor()
+      })
+      await test('Infobereich und Handy steuern auch Spotify', async () => {
+        await sp(() => window.__remixtify.api.act('toggle'))
+        await until(page, () => !window.__sdk.playing())
+        const { url } = await sp(() => window.__remixtify.api.setRemote(true))
+        const [base, key] = url.split('#')
+        const state = async () => (await fetch(`${base}state`, { headers: { 'X-Key': key } })).json()
+        const now = await state()
+        assert.deepEqual([now.title, now.artist, now.playing], ['Lied 3', 'Nordlicht', false])
+        await fetch(`${base}do`, { method: 'POST', headers: { 'X-Key': key }, body: '{"name":"seek","value":120000}' })
+        await until(page, () => window.__sdk.position() >= 119000)
+        await sp(() => window.__remixtify.api.act('toggle'))
+        await until(page, () => window.__sdk.playing())
+        for (let i = 0; i < 40 && !(await state()).next.length; i++) await page.waitForTimeout(100)
+        assert.ok((await state()).next.length > 0)
+        await sp(() => window.__remixtify.api.setRemote(false))
+      })
+      await test('Leiste mit Spotify: keine Überlagerung, Menü führt zu den Geräten', async () => {
+        await barFits(app)
+        await bar.getByRole('button', { name: 'Mehr' }).click()
+        await page.getByRole('menuitem', { name: 'Andere Geräte' }).click()
+        await page.getByRole('heading', { name: 'Andere Geräte' }).waitFor()
+        await sp(() => window.__remixtify.useUi.getState().back())
+        await page.getByRole('heading', { name: 'Nachtfahrt' }).waitFor()
       })
       await test('Großer Player zeigt Cover und Farben des Spotify-Titels', async () => {
         await until(page, () => window.__remixtify.useSession.getState().foreign?.cover?.startsWith('gast-'))
@@ -803,6 +955,20 @@ const groups = {
         await page.getByRole('button', { name: 'Wiedergeben', exact: true }).click()
         await until(page, () => window.__remixtify.useSpotify.getState().now?.context === 'spotify:playlist:p2')
       })
+      await test('Nur Spotify, keine lokale Musik: keine überflüssigen Umschalter und Zeichen', async () => {
+        await sp(() => window.__remixtify.api.demo(false))
+        await until(page, () => window.__remixtify.useLibrary.getState().tracks.length === 0)
+        const side = page.locator('.sidebar')
+        await side.getByText('Nachtfahrt', { exact: true }).waitFor()
+        assert.equal(await side.getByLabel('Von Spotify').count(), 0)
+        assert.equal(await side.getByRole('radio').count(), 0)
+        await sp(() => window.__remixtify.useUi.getState().go('home'))
+        await here.locator('.hero').waitFor()
+        await photo(page, 'nur-spotify')
+        await side.getByRole('button', { name: 'Lieblingssongs' }).click()
+        await here.getByRole('heading', { name: 'Lieblingssongs', level: 1 }).waitFor()
+        assert.equal(await here.getByRole('radio').count(), 0)
+      })
       await test('Abmelden löscht Bibliothek und Wiedergabe', async () => {
         await sp(() => window.__remixtify.useUi.getState().go('spotify'))
         await page.locator('.page:not(.page-out)').getByRole('button', { name: 'Mehr', exact: true }).click()
@@ -816,6 +982,229 @@ const groups = {
       await app.close()
       server.close()
     }
+  },
+
+  async funktionen() {
+    const heard = []
+    const brain = createServer((q, a) => {
+      let body = ''
+      q.on('data', (d) => (body += d)).on('end', () => { heard.push({ url: q.url, auth: q.headers.authorization, body: body && JSON.parse(body) }); a.setHeader('content-type', 'application/json'); a.end(JSON.stringify(q.url.includes('validate') ? { valid: q.headers.authorization === 'Token gut-123', user_name: 'mira' } : {})) })
+    })
+    await new Promise((r) => brain.listen(0, '127.0.0.1', r))
+    const app = await launch({ env: { REMIXTIFY_LISTENBRAINZ: `http://127.0.0.1:${brain.address().port}` } })
+    const { page } = app
+    const here = page.locator('.page:not(.page-out)')
+    await app.size(1280, 800)
+    await until(page, () => window.__remixtify.useLibrary.getState().music.every((x) => x.analysed), null, 90000)
+    await test('Endlos: nach dem letzten Titel folgen ähnliche, abschaltbar', async () => {
+      await ev(page, () => { const L = window.__remixtify; const x = L.useLibrary.getState().music.find((t) => t.title === 'Ocker'); L.player.play({ kind: 'track', id: 'o', title: 'Ocker' }, [x], 0) })
+      await until(page, () => window.__remixtify.useSession.getState().queue.upcoming.some((e) => e.auto))
+      await ev(page, () => window.__remixtify.useUi.getState().setPanel('queue'))
+      await page.locator('.queue').getByText('Danach ähnliche Titel').waitFor()
+      await photo(page, 'endlos')
+      await set(page, { autoplay: false })
+      await page.getByText('Danach ist Schluss').waitFor()
+      await set(page, { autoplay: true })
+      await until(page, () => window.__remixtify.useSession.getState().queue.upcoming.length > 0)
+      await ev(page, () => window.__remixtify.useUi.getState().setPanel(null))
+    })
+    await test('Intelligente Playlist: Vorlage, Regel, Inhalt folgt von selbst', async () => {
+      await page.locator('.sidebar').getByRole('button', { name: 'Hinzufügen' }).click()
+      await page.getByRole('menuitem', { name: 'Intelligente Playlist' }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('button', { name: 'Neu dabei' }).click()
+      await dialog.getByText(/Trifft gerade auf 14 Titel zu/).waitFor()
+      await dialog.getByRole('button', { name: 'Regel hinzufügen' }).click()
+      const row = dialog.getByRole('group', { name: 'Regel: Tempo' })
+      await row.getByRole('combobox', { name: 'Eigenschaft' }).click()
+      await page.getByRole('option', { name: 'Lieblingssong', exact: true }).click()
+      await dialog.getByLabel('Name').fill('Klug')
+      await photo(page, 'regeln')
+      const liked = await ev(page, () => window.__remixtify.useLibrary.getState().liked.length)
+      await dialog.getByText(new RegExp(`auf ${liked} Titel zu`)).waitFor()
+      await dialog.getByRole('button', { name: 'Anlegen' }).click()
+      await here.getByRole('heading', { name: 'Klug' }).waitFor()
+      const size = () => ev(page, () => window.__remixtify.useLibrary.getState().playlists.find((p) => p.name === 'Klug').items.length)
+      assert.equal(await size(), liked)
+      await photo(page, 'klug')
+      await ev(page, () => { const L = window.__remixtify.useLibrary.getState(); return L.toggleLike(L.music.find((x) => !x.likedAt).id) })
+      await until(page, (n) => window.__remixtify.useLibrary.getState().playlists.find((p) => p.name === 'Klug').items.length === n, liked + 1)
+      const stored = await ev(page, () => window.__remixtify.api.library().then((l) => l.playlists.find((p) => p.name === 'Klug').items.length))
+      assert.equal(stored, 0)
+    })
+    await test('DJ-Mix ordnet nach Tempo und schaltet Zufall aus', async () => {
+      const list = await ev(page, () => { const L = window.__remixtify.useLibrary.getState(); return L.playlists.find((p) => p.name === 'Küchenradio').id })
+      await ev(page, () => window.__remixtify.api.setModes({ shuffle: true }))
+      await go(page, 'playlist', String(list))
+      await here.getByRole('button', { name: 'DJ-Mix' }).click()
+      await until(page, () => window.__remixtify.useSession.getState().context?.kind === 'mix' && window.__remixtify.useSession.getState().playing)
+      await page.getByText(/DJ-Mix: 5 Titel/).waitFor()
+      const s = await ev(page, () => { const L = window.__remixtify; const s = L.useSession.getState(); return { shuffle: s.shuffle, bpm: [s.trackId, ...s.queue.upcoming.filter((e) => !e.auto).map((e) => e.trackId)].map((id) => L.useLibrary.getState().byId.get(id).bpm) } })
+      assert.equal(s.shuffle, false)
+      assert.equal(s.bpm.length, 5)
+      assert.equal(s.bpm[0], Math.min(...s.bpm.filter(Boolean)))
+    })
+    await test('Startseite: Abschnitte verschieben, ausblenden, zurücksetzen', async () => {
+      await go(page, 'home')
+      const order = () => ev(page, () => [...document.querySelectorAll('.page:not(.page-out) [data-home]')].map((e) => e.dataset.home))
+      const before = await order()
+      await here.getByRole('button', { name: 'Startseite anpassen' }).click()
+      await page.getByRole('button', { name: 'Interpreten nach oben' }).click()
+      await page.getByRole('switch', { name: 'Neu in der Bibliothek zeigen' }).click()
+      await photo(page, 'startseite-anpassen')
+      const after = await order()
+      assert.equal(after.includes('newest'), false)
+      assert.equal(after.indexOf('artists'), before.indexOf('artists') - 2)
+      await page.getByRole('button', { name: 'Zurücksetzen' }).click()
+      assert.deepEqual(await order(), before)
+      await page.keyboard.press('Escape')
+      await photo(page, 'startseite')
+    })
+    await test('Einstellungssuche findet einzelne Einstellungen und springt hin', async () => {
+      await go(page, 'settings', 'allgemein')
+      const field = here.getByLabel('Einstellungen durchsuchen')
+      for (const [q, title, section] of [['Player-Pos', 'Player-Position', 'Allgemein'], ['Partikel', 'Partikeldichte', 'Darstellung'], ['Mini-Player', 'Mini-Player im Vordergrund', 'Allgemein']]) {
+        await field.fill(q)
+        await here.locator('.settings-nav [data-hit]', { hasText: title }).click()
+        await here.getByRole('heading', { name: section, level: 2 }).waitFor()
+        await here.locator(`[data-setting="${title}"][data-found="true"]`).waitFor()
+      }
+      await field.fill('')
+      await page.keyboard.press('Control+k')
+      await page.keyboard.type('fernbed')
+      await page.locator('.quick-row', { hasText: 'Handy als Fernbedienung' }).click()
+      await here.locator('[data-setting="Handy als Fernbedienung"]').waitFor()
+    })
+    await test('Globale Tasten: aufnehmen, doppelte melden, speichern', async () => {
+      await go(page, 'settings', 'tastatur')
+      await here.getByRole('switch', { name: 'Globale Tasten' }).click()
+      await here.getByRole('button', { name: 'Lauter, Taste ändern' }).click()
+      await page.keyboard.press('Control+Alt+ArrowRight')
+      await here.getByText('Schon für einen anderen Befehl vergeben').waitFor()
+      await photo(page, 'tasten')
+      await here.getByRole('button', { name: 'Lauter, Taste ändern' }).click()
+      await page.keyboard.press('Control+Shift+F9')
+      await here.getByText('Schon für einen anderen Befehl vergeben').waitFor({ state: 'detached' })
+      assert.equal(await ev(page, () => window.__remixtify.useSettings.getState().shortcuts.volumeUp), 'Control+Shift+F9')
+      const v = await ev(page, async () => { const L = window.__remixtify; await L.api.setVolume(0.5, false); await L.api.act('volumeUp'); return (await L.api.playback()).volume })
+      assert.ok(Math.abs(v - 0.55) < 0.001, String(v))
+      await set(page, { globalKeys: false })
+    })
+    await test('Fernbedienung: nur mit Schlüssel, steuert, sucht, spielt', async () => {
+      await go(page, 'settings', 'verbindungen')
+      await here.getByRole('switch', { name: 'Handy als Fernbedienung' }).click()
+      await here.getByAltText('QR-Code zur Fernbedienung').waitFor()
+      await photo(page, 'verbindungen')
+      const { url } = await ev(page, () => window.__remixtify.api.remoteStatus())
+      const base = url.split('#')[0]
+      assert.equal((await fetch(`${base}state`)).status, 401)
+      assert.equal((await fetch(`${base}state`, { headers: { 'X-Key': 'falsch' } })).status, 401)
+      assert.equal((await fetch(`${base}do`, { method: 'POST', headers: { 'X-Key': url.split('#')[1] }, body: '{"name":"quit"}' })).status, 400)
+      const phone = await chromium.launch({ channel: 'msedge', headless: true })
+      try {
+        const m = await phone.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'de-DE' })
+        const errors = []
+        m.on('pageerror', (e) => errors.push(String(e)))
+        m.on('console', (x) => x.type() === 'error' && errors.push(x.text()))
+        await app.play('Nachtfähre', 30)
+        await m.goto(url)
+        await m.getByRole('heading', { name: 'Nachtfähre' }).waitFor()
+        await m.waitForFunction(() => document.getElementById('cover').naturalWidth > 0)
+        await photo(m, 'handy')
+        await m.getByRole('button', { name: 'Wiedergabe oder Pause' }).click()
+        await until(page, () => !window.__remixtify.useSession.getState().playing)
+        await m.getByRole('button', { name: 'Lieblingssong' }).click()
+        await until(page, () => !window.__remixtify.useLibrary.getState().music.find((x) => x.title === 'Nachtfähre').likedAt)
+        await m.getByRole('searchbox').fill('scherb')
+        await m.locator('#found').getByRole('button', { name: /Scherbenlicht/ }).click()
+        await until(page, () => { const L = window.__remixtify; const s = L.useSession.getState(); return s.playing && L.useLibrary.getState().byId.get(s.trackId)?.title === 'Scherbenlicht' })
+        await m.getByRole('heading', { name: 'Scherbenlicht' }).waitFor()
+        assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        assert.deepEqual(errors, [])
+        const next = await ev(page, () => window.__remixtify.api.setRemote(true, true))
+        assert.notEqual(next.url, url)
+        await m.getByText('Dieser Zugang gilt nicht mehr').waitFor()
+      } finally {
+        await phone.close()
+      }
+      await here.getByRole('switch', { name: 'Handy als Fernbedienung' }).click()
+      await until(page, () => window.__remixtify.api.remoteStatus().then((s) => !s.on))
+      await assert.rejects(fetch(`${base}state`))
+    })
+    await test('ListenBrainz: falscher Zugang wird abgelehnt, richtiger meldet den Titel', async () => {
+      await go(page, 'settings', 'verbindungen')
+      const field = here.getByLabel('User Token von ListenBrainz')
+      await field.fill('falsch')
+      await here.getByRole('button', { name: 'Verbinden', exact: true }).click()
+      await page.getByText('ListenBrainz kennt diesen Zugang nicht.').waitFor()
+      await field.fill('gut-123')
+      await here.getByRole('button', { name: 'Verbinden', exact: true }).click()
+      await here.getByText('Verbunden als mira.').waitFor()
+      await app.play('Halde')
+      for (let i = 0; i < 40 && !heard.some((x) => x.body?.listen_type === 'playing_now'); i++) await page.waitForTimeout(100)
+      const now = heard.find((x) => x.body?.listen_type === 'playing_now')
+      assert.equal(now.body.payload[0].track_metadata.track_name, 'Halde')
+      assert.equal(now.auth, 'Token gut-123')
+      assert.equal(JSON.stringify(await ev(page, () => window.__remixtify.api.boot())).includes('gut-123'), false)
+      await here.getByRole('button', { name: 'Trennen' }).click()
+      await here.getByRole('button', { name: 'Wirklich trennen' }).click()
+      await field.waitFor()
+    })
+    await test('Sicherung: speichern, verlieren, einlesen', async () => {
+      const file = join(app.data, 'sicherung.json')
+      await ev(page, (f) => window.__remixtify.api.exportBackup(f), file)
+      const text = readFileSync(file, 'utf8')
+      assert.ok(text.includes('Klug') && !text.includes('gut-123') && !/"key":"[\w-]{22}/.test(text))
+      const before = await ev(page, async () => { const L = window.__remixtify; const l = L.useLibrary.getState(); for (const p of l.playlists) await L.api.deletePlaylist(p.id); for (const x of l.liked) await L.api.setLiked(x.id, false); L.useSettings.getState().set({ glow: 0.11 }); return { lists: l.playlists.map((p) => p.name).sort(), liked: l.liked.length } })
+      await until(page, () => window.__remixtify.useLibrary.getState().playlists.length === 0)
+      await page.waitForTimeout(150)
+      const r = await ev(page, (f) => window.__remixtify.api.importBackup(f), file)
+      assert.deepEqual([r.report.playlists, r.report.liked, r.report.missing, r.problems], [before.lists.length, before.liked, 0, []])
+      await until(page, (n) => window.__remixtify.useLibrary.getState().playlists.length === n, before.lists.length)
+      const after = await ev(page, () => { const L = window.__remixtify; return { lists: L.useLibrary.getState().playlists.map((p) => p.name).sort(), glow: L.useSettings.getState().glow } })
+      assert.deepEqual(after, { lists: before.lists, glow: 0.5 })
+      assert.match(await ev(page, async (f) => { const L = window.__remixtify; await L.api.writeFile(f, '{"format":"x"}'); return L.api.importBackup(f).then(() => '', (e) => e) }, join(app.data, 'fremd.json')), /keine Sicherung/)
+    })
+    await test('Rückblick als Bild: volle Größe, alles gezeichnet', async () => {
+      const file = join(app.data, 'bild.png')
+      await ev(page, async (file) => {
+        const L = window.__remixtify
+        const m = L.useLibrary.getState().music
+        const { drawRecap } = await L.share()
+        const c = await drawRecap({ from: 0, to: Date.now(), minutes: 1234, seconds: 74040, plays: 321, days: 40, peakHour: 21, artists: [...L.useLibrary.getState().artists.values()].slice(0, 5).map((a) => ({ name: a.name, ms: 1, cover: a.cover })), tracks: m.slice(0, 5).map((track) => ({ track, count: 1, ms: 1 })) }, '2026', 'Mira')
+        await L.api.writeImage(file, c.toDataURL('image/png').split(',')[1])
+      }, file)
+      const png = readFileSync(file)
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1350])
+      if (process.env.SHOTS) copyFileSync(file, join(process.env.SHOTS, 'rueckblick-bild.png'))
+      assert.match(await ev(page, () => window.__remixtify.api.writeImage('C:/x.exe', 'aaaa').then(() => '', (e) => e)), /PNG/)
+    })
+    await test('Schließen mit Musik: fragen, im Hintergrund weiter, beenden', async () => {
+      const close = () => ev(page, () => window.__TAURI_INTERNALS__.invoke('plugin:window|close', { label: 'main' }))
+      const seen = () => ev(page, () => window.__TAURI_INTERNALS__.invoke('plugin:window|is_visible', { label: 'main' }))
+      await app.play('Fuge', 5)
+      await close()
+      const dialog = page.getByRole('dialog', { name: 'Soll die Musik weiterlaufen?' })
+      await dialog.waitFor()
+      await photo(page, 'schliessen')
+      await dialog.getByRole('button', { name: 'Weiterspielen' }).click()
+      for (let i = 0; i < 30 && (await seen()); i++) await page.waitForTimeout(50)
+      assert.equal(await seen(), false)
+      const a = await ev(page, () => window.__remixtify.api.playback().then((p) => p.positionMs))
+      await page.waitForTimeout(500)
+      assert.ok((await ev(page, () => window.__remixtify.api.playback().then((p) => p.positionMs))) > a + 300)
+      await ev(page, () => window.__remixtify.api.act('show'))
+      assert.equal(await seen(), true)
+      assert.equal(await ev(page, () => window.__remixtify.useSettings.getState().background), 'stay')
+      await clean(app)
+      const gone = new Promise((r) => app.child.once('exit', r))
+      await ev(page, () => window.__remixtify.api.transport('pause'))
+      await until(page, () => !window.__remixtify.useSession.getState().playing)
+      await close().catch(() => {})
+      assert.equal(await Promise.race([gone.then(() => 'beendet'), new Promise((r) => setTimeout(() => r('läuft'), 5000))]), 'beendet')
+    })
+    brain.close()
+    await app.close()
   },
 
   async system() {

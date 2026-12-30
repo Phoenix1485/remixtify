@@ -7,11 +7,11 @@
 .cover-letters { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; letter-spacing: -0.02em; color: rgb(255 255 255 / 0.86); }
 .collage { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; }
 
-.hero { position: relative; isolation: isolate; overflow: hidden; min-height: 184px; border-radius: var(--r-l); padding: 22px 28px; display: grid; grid-template-columns: minmax(0, 1fr) 200px; align-items: center; background: color-mix(in srgb, var(--ground) 72%, black); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.hero { position: relative; isolation: isolate; overflow: hidden; min-height: 144px; border-radius: var(--r-l); padding: 16px 28px; display: grid; grid-template-columns: minmax(0, 1fr) 160px; align-items: center; background: color-mix(in srgb, var(--ground) 72%, black); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
 .hero-scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; opacity: 0; transition: opacity 500ms ease-out; }
 .hero::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgb(8 8 20 / 0.72), rgb(8 8 20 / 0.3) 52%, transparent 78%); }
 .hero h1 { font-size: 2.125rem; line-height: 2.5rem; font-weight: 700; letter-spacing: -0.03em; }
-.hero-orb { position: relative; width: 212px; height: 212px; justify-self: end; margin: -20px 0; }
+.hero-orb { position: relative; width: 156px; height: 156px; justify-self: end; margin: -22px 0; }
 
 .quick-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
 .quick-tile { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 11px; height: 55px; padding: 4px; border-radius: calc(12px * var(--round)); background: linear-gradient(100deg, color-mix(in srgb, var(--tint, #fff) 26%, transparent), rgb(255 255 255 / 0.075) 60%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07); }
@@ -72,6 +72,8 @@
 .settings-nav button[aria-current='true'] svg { color: var(--action); }
 .sheet { padding: 6px 20px; border-radius: var(--r-l); background: rgb(255 255 255 / 0.055); margin-bottom: 16px; }
 .setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: center; padding: 14px 0; min-height: 56px; }
+.setting[data-found='true'] { animation: found 1800ms ease-out; }
+@keyframes found { 0%, 55% { background: rgb(255 255 255 / 0.12); box-shadow: 0 0 0 10px rgb(255 255 255 / 0.12); border-radius: 6px; } }
 .setting + .setting { border-top: 1px solid rgb(255 255 255 / 0.08); }
 .setting[data-stack='true'] { grid-template-columns: minmax(0, 1fr); }
 .segment { display: inline-flex; padding: 3px; border-radius: 99px; background: rgb(0 0 0 / 0.28); }

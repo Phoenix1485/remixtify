@@ -77,7 +77,7 @@ export async function launch({ data = mkdtempSync(join(tmpdir(), 'remixtify-')),
   }
   const close = async ({ keep = false } = {}) => {
     const done = new Promise((r) => child.once('exit', r))
-    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:window|close', { label: 'main' })).catch(() => {})
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('quit')).catch(() => {})
     await Promise.race([done, new Promise((r) => setTimeout(r, 4000))])
     if (child.exitCode === null) child.kill()
     await browser.close().catch(() => {})
@@ -97,7 +97,7 @@ export async function launch({ data = mkdtempSync(join(tmpdir(), 'remixtify-')),
       const i = lib.music.findIndex((x) => x.title === title)
       L.player.play({ kind: 'album', id: 'test', title: lib.music[i].album }, lib.music, i)
     }, [title])
-    await page.waitForFunction((t) => { const L = window.__remixtify; const s = L.useSession.getState(); return s.playing && L.useLibrary.getState().byId.get(s.trackId)?.title === t }, title)
+    await page.waitForFunction((t) => { const L = window.__remixtify; const s = L.useSession.getState(); return s.playing && !s.loading && L.useLibrary.getState().byId.get(s.trackId)?.title === t }, title)
     if (at) {
       await page.evaluate((ms) => window.__remixtify.api.transport('seek', ms), at * 1000)
       await page.waitForFunction((ms) => Math.abs(window.__remixtify.clock.now() - ms) < 1500, at * 1000)

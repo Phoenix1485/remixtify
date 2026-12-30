@@ -1,8 +1,9 @@
 use crate::{audio::source::read_chapters, covers::Covers, db::Db, model::*};
 use lofty::{
+    config::WriteOptions,
     file::{AudioFile, TaggedFileExt},
-    picture::PictureType,
-    prelude::Accessor,
+    picture::{MimeType, Picture, PictureType},
+    prelude::{Accessor, TagExt},
     tag::{ItemKey, Tag},
 };
 use serde::Serialize;
@@ -181,7 +182,12 @@ pub fn scan(
         }
         match read_track(path, covers, &folder.kind) {
             Ok(t) => {
-                if known.is_some() { report.updated += 1 } else { report.added += 1 }
+                // Verschobene Dateien behalten Herz, Playlists und Verlauf.
+                let moved = if known.is_none() { t.0.fingerprint.as_deref().map(|f| db.moved_from(f)).transpose()?.flatten() } else { None };
+                if let Some(id) = moved {
+                    db.relink(id, &uri)?;
+                }
+                if known.is_some() || moved.is_some() { report.updated += 1 } else { report.added += 1 }
                 batch.push(t);
             }
             Err(e) => report.failed.push(format!("{uri}: {e}")),
@@ -204,6 +210,109 @@ pub fn scan(
     }
     progress(files.len(), files.len());
     Ok(report)
+}
+
+/// Änderungen an den Tags. `None` lässt ein Feld unverändert, ein leerer Text entfernt es.
+#[derive(serde::Deserialize, Default, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TagPatch {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+    pub track_no: Option<String>,
+    pub disc_no: Option<String>,
+}
+
+pub enum CoverEdit {
+    Keep,
+    Remove,
+    Set(Vec<u8>),
+}
+
+/// MP3 und M4A kennen nur JPEG und PNG, alles andere wird umgewandelt.
+fn picture(data: Vec<u8>) -> Result<Picture, String> {
+    let (data, mime) = match image::guess_format(&data) {
+        Ok(image::ImageFormat::Jpeg) => (data, MimeType::Jpeg),
+        Ok(image::ImageFormat::Png) => (data, MimeType::Png),
+        _ => {
+            let img = image::load_from_memory(&data).map_err(|_| "Das Bild ist nicht lesbar")?;
+            let mut out = vec![];
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&img.to_rgb8()).map_err(|e| e.to_string())?;
+            (out, MimeType::Jpeg)
+        }
+    };
+    Ok(Picture::unchecked(data).pic_type(PictureType::CoverFront).mime_type(mime).build())
+}
+
+/// Schreibt in eine Kopie und tauscht sie erst aus, wenn alles geklappt hat. Bricht etwas ab, bleibt das Original.
+pub fn write_tags(path: &Path, patch: &TagPatch, cover: CoverEdit) -> Result<(), String> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let copy = path.with_file_name(format!(".remixtify-{}.{ext}", std::process::id()));
+    let work = || -> Result<(), String> {
+        if fs::metadata(path).map_err(|e| e.to_string())?.permissions().readonly() {
+            return Err("Die Datei ist schreibgeschützt".into());
+        }
+        fs::copy(path, &copy).map_err(|e| format!("Der Ordner lässt sich nicht beschreiben: {e}"))?;
+        let mut file = lofty::read_from_path(&copy).map_err(|e| e.to_string())?;
+        if file.primary_tag().is_none() {
+            // Vorhandene Angaben aus einem älteren Tag-Format ziehen mit um.
+            let kind = file.primary_tag_type();
+            let mut tag = file.first_tag().cloned().unwrap_or_else(|| Tag::new(kind));
+            tag.re_map(kind);
+            file.insert_tag(tag);
+        }
+        let tag = file.primary_tag_mut().ok_or("Dieses Format kann keine Tags speichern")?;
+        let mut text = |key: ItemKey, v: &Option<String>| match v.as_deref().map(str::trim) {
+            Some("") => tag.remove_key(key),
+            Some(v) => drop(tag.insert_text(key, v.into())),
+            None => {}
+        };
+        text(ItemKey::TrackTitle, &patch.title);
+        text(ItemKey::TrackArtist, &patch.artist);
+        text(ItemKey::AlbumTitle, &patch.album);
+        text(ItemKey::AlbumArtist, &patch.album_artist);
+        text(ItemKey::Genre, &patch.genre);
+        if patch.year.is_some() {
+            text(ItemKey::Year, &Some(String::new()));
+            text(ItemKey::RecordingDate, &patch.year);
+        }
+        let number = |v: &Option<String>| match v.as_deref().map(str::trim) {
+            Some("") => Ok(Some(None)),
+            Some(v) => v.parse::<u32>().map(|n| Some(Some(n))).map_err(|_| format!("„{v}“ ist keine Zahl")),
+            None => Ok(None),
+        };
+        if patch.year.as_deref().is_some_and(|y| !y.trim().is_empty() && !(y.trim().len() == 4 && y.trim().bytes().all(|c| c.is_ascii_digit()))) {
+            return Err("Das Jahr hat vier Ziffern".into());
+        }
+        match number(&patch.track_no)? {
+            Some(Some(n)) => tag.set_track(n),
+            Some(None) => tag.remove_track(),
+            None => {}
+        }
+        match number(&patch.disc_no)? {
+            Some(Some(n)) => tag.set_disk(n),
+            Some(None) => tag.remove_disk(),
+            None => {}
+        }
+        if !matches!(cover, CoverEdit::Keep) {
+            while !tag.pictures().is_empty() {
+                tag.remove_picture(0);
+            }
+        }
+        if let CoverEdit::Set(data) = cover {
+            tag.push_picture(picture(data)?);
+        }
+        tag.save_to_path(&copy, WriteOptions::default()).map_err(|e| format!("Tags nicht geschrieben: {e}"))?;
+        fs::rename(&copy, path).map_err(|e| format!("Die Datei ist gerade in Benutzung: {e}"))
+    };
+    let r = work();
+    if r.is_err() {
+        let _ = fs::remove_file(&copy);
+    }
+    r
 }
 
 /// Text aus Begleitdatei oder Tag, in dieser Reihenfolge.
@@ -242,6 +351,40 @@ mod tests {
             b.extend(v.to_le_bytes());
         }
         fs::write(path, b).unwrap();
+    }
+
+    #[test]
+    fn tags_are_written_and_moved_files_keep_their_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a.wav"), dir.path().join("sub").join("b.wav"));
+        wav(&a, 1.0, 440.0);
+        let covers = Covers::new(dir.path().join("covers")).unwrap();
+        let mut png = vec![];
+        image::RgbImage::from_pixel(40, 40, image::Rgb([20, 90, 200])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let set = |s: &str| Some(s.to_string());
+        let patch = TagPatch { title: set("Neu"), artist: set("Mira"), year: set("2024"), track_no: set("7"), genre: set("House"), ..Default::default() };
+        write_tags(&a, &patch, CoverEdit::Set(png)).unwrap();
+        let t = read_track(&a, &covers, "music").unwrap().0;
+        assert_eq!((t.title.as_str(), t.artist.as_str(), t.year, t.track_no, t.genre.as_deref()), ("Neu", "Mira", Some(2024), Some(7), Some("House")));
+        assert!(t.cover.is_some());
+        write_tags(&a, &TagPatch { genre: set(""), ..Default::default() }, CoverEdit::Remove).unwrap();
+        let t = read_track(&a, &covers, "music").unwrap().0;
+        assert_eq!((t.title.as_str(), t.genre, t.cover), ("Neu", None, None));
+        let before = fs::read(&a).unwrap();
+        assert!(write_tags(&a, &TagPatch { title: set("X"), track_no: set("drei"), ..Default::default() }, CoverEdit::Keep).is_err());
+        assert!(fs::read(&a).unwrap() == before && fs::read_dir(dir.path()).unwrap().count() == 2);
+
+        let db = Db::memory().unwrap();
+        let folder = Folder { path: dir.path().to_string_lossy().into(), kind: "auto".into(), scanned_at: None };
+        scan(&db, &covers, &folder, || false, |_, _| {}).unwrap();
+        let id = db.library().unwrap().tracks[0].id;
+        db.set_liked(id, Some(3)).unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        fs::rename(&a, &b).unwrap();
+        scan(&db, &covers, &folder, || false, |_, _| {}).unwrap();
+        let all = db.library().unwrap().tracks;
+        assert_eq!((all.len(), all[0].id, all[0].liked_at, all[0].missing), (1, id, Some(3), false));
+        assert!(all[0].uri.ends_with("b.wav"));
     }
 
     #[test]

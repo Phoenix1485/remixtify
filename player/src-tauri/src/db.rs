@@ -40,9 +40,14 @@ const MIGRATIONS: &[&str] = &[
      CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     "CREATE TABLE spotify_plays(uri TEXT NOT NULL, played_at INTEGER NOT NULL, ms INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(uri, played_at)) WITHOUT ROWID;
      CREATE INDEX spotify_plays_time ON spotify_plays(played_at);",
+    "ALTER TABLE playlists ADD COLUMN rules TEXT;",
 ];
 
 const COLS: &str = "id,uri,source,kind,title,artist,album,album_artist,genre,year,track_no,disc_no,duration_ms,cover,added_at,missing,size,fingerprint,codec,bitrate,credits,chapters,bpm,bpm_confidence,first_beat,key,key_name,lufs,analysed,liked_at,position_ms,finished,description,published_at,feed_id";
+
+fn rules(s: Option<String>) -> Option<serde_json::Value> {
+    s.and_then(|s| serde_json::from_str(&s).ok())
+}
 
 fn track(r: &Row) -> rusqlite::Result<Track> {
     let json = |s: String| s;
@@ -107,7 +112,7 @@ impl Db {
         Ok(Self(Mutex::new(c)))
     }
 
-    fn with<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> R<T> {
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> R<T> {
         f(&mut self.0.lock().unwrap_or_else(|p| p.into_inner())).map_err(err)
     }
 
@@ -118,9 +123,9 @@ impl Db {
                 .query_map([], track)?
                 .collect::<Result<_, _>>()?;
             let mut playlists: Vec<Playlist> = c
-                .prepare("SELECT id,name,description,folder,created_at FROM playlists ORDER BY created_at DESC, id DESC")?
+                .prepare("SELECT id,name,description,folder,created_at,rules FROM playlists ORDER BY created_at DESC, id DESC")?
                 .query_map([], |r| {
-                    Ok(Playlist { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, folder: r.get(3)?, created_at: r.get(4)?, items: vec![] })
+                    Ok(Playlist { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, folder: r.get(3)?, created_at: r.get(4)?, items: vec![], rules: rules(r.get(5)?) })
                 })?
                 .collect::<Result<_, _>>()?;
             let mut items = c.prepare("SELECT id,track_id,added_at FROM playlist_items WHERE playlist_id=? ORDER BY pos")?;
@@ -144,7 +149,11 @@ impl Db {
                 .prepare("SELECT kind,id FROM pins ORDER BY pos")?
                 .query_map([], |r| Ok(Pin { kind: r.get(0)?, id: r.get(1)? }))?
                 .collect::<Result<_, _>>()?;
-            Ok(Library { tracks, playlists, feeds, folders, pins })
+            let heard = c
+                .prepare("SELECT track_id,COUNT(*),MAX(started_at) FROM plays GROUP BY track_id")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(Library { tracks, playlists, feeds, folders, pins, heard })
         })
     }
 
@@ -201,6 +210,19 @@ impl Db {
 
     pub fn set_missing(&self, id: i64, missing: bool) -> R<()> {
         self.with(|c| c.execute("UPDATE tracks SET missing=? WHERE id=?", params![missing, id]).map(drop))
+    }
+
+    /// Titel mit gleichem Inhalt, dessen Datei am bekannten Ort nicht mehr liegt.
+    pub fn moved_from(&self, fingerprint: &str) -> R<Option<i64>> {
+        let same: Vec<(i64, String)> = self.with(|c| {
+            c.prepare("SELECT id,uri FROM tracks WHERE source='local' AND fingerprint=?")?.query_map([fingerprint], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+        })?;
+        Ok(same.into_iter().find(|(_, uri)| !Path::new(uri).exists()).map(|x| x.0))
+    }
+
+    /// Nach dem Schreiben von Tags ist die Datei eine andere, die Musik darin dieselbe. Die Analyse bleibt gültig.
+    pub fn set_fingerprint(&self, id: i64, fingerprint: Option<&str>) -> R<()> {
+        self.with(|c| c.execute("UPDATE tracks SET fingerprint=? WHERE id=?", params![fingerprint, id]).map(drop))
     }
 
     pub fn relink(&self, id: i64, uri: &str) -> R<()> {
@@ -287,9 +309,9 @@ impl Db {
         })
     }
 
-    pub fn create_playlist(&self, name: &str, folder: Option<&str>, tracks: &[i64]) -> R<i64> {
+    pub fn create_playlist(&self, name: &str, folder: Option<&str>, tracks: &[i64], rules: Option<&serde_json::Value>) -> R<i64> {
         let id = self.with(|c| {
-            c.execute("INSERT INTO playlists(name,folder,created_at) VALUES(?,?,?)", params![name, folder, now_ms()])?;
+            c.execute("INSERT INTO playlists(name,folder,created_at,rules) VALUES(?,?,?,?)", params![name, folder, now_ms(), rules.map(|r| r.to_string())])?;
             Ok(c.last_insert_rowid())
         })?;
         let items: Vec<PlaylistItem> = tracks.iter().map(|t| PlaylistItem { id: 0, track_id: *t, added_at: now_ms() }).collect();
@@ -299,6 +321,10 @@ impl Db {
 
     pub fn update_playlist(&self, id: i64, name: &str, description: &str, folder: Option<&str>) -> R<()> {
         self.with(|c| c.execute("UPDATE playlists SET name=?,description=?,folder=? WHERE id=?", params![name, description, folder, id]).map(drop))
+    }
+
+    pub fn set_playlist_rules(&self, id: i64, rules: &serde_json::Value) -> R<()> {
+        self.with(|c| c.execute("UPDATE playlists SET rules=? WHERE id=? AND rules IS NOT NULL", params![rules.to_string(), id]).map(drop))
     }
 
     pub fn delete_playlist(&self, id: i64) -> R<()> {
@@ -311,8 +337,8 @@ impl Db {
     pub fn restore_playlist(&self, p: &Playlist) -> R<()> {
         self.with(|c| {
             c.execute(
-                "INSERT OR REPLACE INTO playlists(id,name,description,folder,created_at) VALUES(?,?,?,?,?)",
-                params![p.id, p.name, p.description, p.folder, p.created_at],
+                "INSERT OR REPLACE INTO playlists(id,name,description,folder,created_at,rules) VALUES(?,?,?,?,?,?)",
+                params![p.id, p.name, p.description, p.folder, p.created_at, p.rules.as_ref().map(|r| r.to_string())],
             )
             .map(drop)
         })?;
@@ -562,7 +588,7 @@ mod tests {
             db.upsert(&[t("a"), t("b")]).unwrap();
             let lib = db.library().unwrap();
             let (a, b) = (lib.tracks[0].id, lib.tracks[1].id);
-            let pid = db.create_playlist("Test", None, &[a, b, a]).unwrap();
+            let pid = db.create_playlist("Test", None, &[a, b, a], None).unwrap();
             let mut items = db.library().unwrap().playlists[0].items.clone();
             items.swap(1, 2);
             db.set_playlist_items(pid, &items).unwrap();
@@ -594,7 +620,7 @@ mod tests {
         let db = Db::memory().unwrap();
         db.upsert(&[t("a")]).unwrap();
         let id = db.track_by_uri("a").unwrap().unwrap().id;
-        db.create_playlist("P", None, &[id]).unwrap();
+        db.create_playlist("P", None, &[id], None).unwrap();
         db.add_play(id, 1, 1000, None).unwrap();
         db.add_bookmark(id, 5, "x").unwrap();
         db.delete_tracks(&[id]).unwrap();

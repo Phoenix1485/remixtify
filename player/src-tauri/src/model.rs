@@ -58,6 +58,9 @@ pub struct Playlist {
     pub folder: Option<String>,
     pub created_at: i64,
     pub items: Vec<PlaylistItem>,
+    /// Regeln einer intelligenten Playlist. Ihren Inhalt bestimmt die Oberfläche, `items` bleibt leer.
+    #[serde(default)]
+    pub rules: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -123,6 +126,8 @@ pub struct Library {
     pub feeds: Vec<Feed>,
     pub folders: Vec<Folder>,
     pub pins: Vec<Pin>,
+    /// Titel, Anzahl der Wiedergaben und letzte Wiedergabe.
+    pub heard: Vec<(i64, i64, i64)>,
 }
 
 pub fn now_ms() -> i64 {

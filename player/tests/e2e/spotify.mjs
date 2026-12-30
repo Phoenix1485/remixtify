@@ -36,6 +36,7 @@ export async function mock({ twin = 'Ohne' } = {}) {
       if (req.method !== 'GET') {
         const body = raw ? JSON.parse(raw) : null
         calls.push({ method: req.method, path, query: q, body })
+        if (path === '/me/playlists') return send(201, { id: 'p9', uri: 'spotify:playlist:p9', name: body.name, images: null, owner: { id: 'mira', display_name: 'Mira' }, items: { total: 0 } })
         if (path === '/me/library') liked = req.method === 'PUT'
         if (path === '/me/player/play') await target?.evaluate(([b]) => window.__sdk.start(b), [body])
         return send(204)

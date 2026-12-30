@@ -2,7 +2,7 @@ use crate::{
     audio::{
         dsp::AudioSettings,
         engine::{Cmd, Engine, EngineEvent, Item},
-        mixer::{Beat, Transition, auto_transition, sync_ratio},
+        mixer::{Beat, Transition, auto_transition, dj_transition, sync_ratio},
         synth,
     },
     db::Db,
@@ -10,6 +10,7 @@ use crate::{
     model::*,
     providers::{feeds, local},
     session::{Context, Entry, Repeat, Session},
+    similar,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,6 +48,8 @@ struct State {
     last_tick: Instant,
     ticks: u64,
     statistics: bool,
+    /// Nach dem letzten Titel mit Ähnlichem weiterspielen.
+    autoplay: bool,
 }
 
 struct Listening {
@@ -87,6 +90,14 @@ pub struct Player {
 /// Unter dieser Hördauer zählt ein Titel nicht für Verlauf und Rückblick.
 const MIN_PLAY_MS: i64 = 5000;
 const TARGET_LUFS: f64 = -14.0;
+/// So viele Vorschläge hängen sich auf einmal an.
+const MORE: usize = 10;
+/// Kontext, in dem die Übergänge nach Tempo und Tonart gewählt werden.
+pub const DJ_MIX: &str = "mix";
+
+fn autoplay(settings: &Value) -> bool {
+    settings["autoplay"].as_bool().unwrap_or(true)
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -128,6 +139,7 @@ impl Player {
                 last_tick: Instant::now(),
                 ticks: 0,
                 statistics: read("statistics").as_deref() != Some("off"),
+                autoplay: read("settings").and_then(|s| serde_json::from_str::<Value>(&s).ok()).is_none_or(|v| autoplay(&v)),
             }),
             db,
             engine,
@@ -262,11 +274,13 @@ impl Player {
         if a.kind != "music" || b.kind != "music" || a.id == b.id {
             return (None, 1.0);
         }
+        let mix = lock(&self.session).context.as_ref().is_some_and(|c| c.kind == DJ_MIX);
         let s = lock(&self.state).settings.clone();
         let (x, y) = (beat(a), beat(b));
         let plan = match self.db.transition(a.id, b.id).ok().flatten() {
             Some(t) if t.preset == "none" => None,
             Some(t) => Some(t),
+            None if mix => dj_transition(&x, &y, similar::key_distance(a.key.as_deref(), b.key.as_deref()).is_some_and(|d| d <= 1)),
             // Aufeinanderfolgende Albumtitel bleiben lückenlos statt überblendet.
             None if a.album == b.album && a.album_artist == b.album_artist && a.track_no.zip(b.track_no).is_some_and(|(i, j)| j == i + 1) => None,
             None => auto_transition(&x, &y, s.crossfade, s.beatmatch),
@@ -385,7 +399,27 @@ impl Player {
         self.engine.send(Cmd::Next { item: self.item(&n, &b, start), plan, sync });
     }
 
+    /// Geht die Warteschlange zu Ende, folgen ähnliche Titel aus der eigenen Bibliothek.
+    fn keep_going(&self) {
+        if !lock(&self.state).autoplay {
+            return;
+        }
+        let (id, heard) = {
+            let s = lock(&self.session);
+            let Some(c) = s.current.as_ref().filter(|_| s.runs_dry()) else { return };
+            (c.track_id, s.past.iter().rev().take(100).map(|e| e.track_id).collect())
+        };
+        let Ok(Some(seed)) = self.db.track(id) else { return };
+        if seed.kind != "music" {
+            return;
+        }
+        let Ok(lib) = self.db.library() else { return };
+        let more = similar::follow_up(&seed, &lib.tracks, &heard, MORE);
+        lock(&self.session).extend(&more);
+    }
+
     fn queue_changed(&self) {
+        self.keep_going();
         let v = self.queue();
         (self.emit)("queue", v);
         let s = lock(&self.session);
@@ -432,6 +466,9 @@ impl Player {
 
     fn begin_listening(&self, track_id: i64) {
         lock(&self.state).listening = Some(Listening { track_id, started_at: now_ms(), ms: 0 });
+        if lock(&self.state).statistics {
+            (self.emit)("listening", json!({ "trackId": track_id }));
+        }
     }
 
     fn finish_listening(&self) {
@@ -443,6 +480,7 @@ impl Player {
             let ctx = lock(&self.session).context.as_ref().map(|c| format!("{}:{}", c.kind, c.id));
             if self.db.add_play(l.track_id, l.started_at, l.ms, ctx.as_deref()).is_ok() {
                 (self.emit)("history", json!({}));
+                (self.emit)("listened", json!({ "trackId": l.track_id, "startedAt": l.started_at, "ms": l.ms }));
             }
         }
     }
@@ -594,6 +632,10 @@ impl Player {
             }
             if let Some(r) = repeat {
                 s.repeat = r;
+                // Wer wiederholt, will bei seiner Auswahl bleiben.
+                if r != Repeat::Off {
+                    s.drop_auto();
+                }
             }
         }
         self.requeue();
@@ -648,6 +690,25 @@ impl Player {
         (self.emit)("audio", serde_json::to_value(new).unwrap_or_default());
     }
 
+    /// Übernimmt, was die Wiedergabe aus den Einstellungen der Oberfläche braucht.
+    pub fn apply_options(&self, settings: &Value) {
+        let on = autoplay(settings);
+        if std::mem::replace(&mut lock(&self.state).autoplay, on) == on {
+            return;
+        }
+        if !on {
+            lock(&self.session).drop_auto();
+        }
+        self.requeue();
+    }
+
+    /// Die nächsten Einträge in Spielreihenfolge.
+    pub fn coming(&self, n: usize) -> Vec<Entry> {
+        let mut s = lock(&self.session);
+        s.peek_next();
+        s.manual.iter().chain(&s.upcoming).take(n).cloned().collect()
+    }
+
     pub fn set_statistics(&self, on: bool) {
         lock(&self.state).statistics = on;
         let _ = self.db.put("statistics", if on { "on" } else { "off" });
@@ -666,7 +727,7 @@ impl Player {
     pub fn preview(&self, a: i64, b: i64, plan: Transition) -> Result<(), String> {
         let (Some(x), Some(y)) = (self.db.track(a)?, self.db.track(b)?) else { return Err("Titel nicht gefunden".into()) };
         let sync = if plan.beatmatch { sync_ratio(&beat(&x), &beat(&y)).unwrap_or(1.0) } else { 1.0 };
-        let e = |id| Entry { id, track_id: 0, manual: false };
+        let e = |id| Entry { id, track_id: 0, manual: false, auto: false };
         self.engine.send(Cmd::Preview { a: self.item(&e(u64::MAX), &x, 0.0), b: self.item(&e(u64::MAX - 1), &y, 0.0), plan, sync });
         (self.emit)("preview", json!({ "active": true }));
         Ok(())
@@ -847,6 +908,34 @@ mod tests {
         let s = again.playback();
         assert!(!s.playing && s.track_id == Some(a));
         assert_eq!(again.queue()["manual"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn similar_songs_follow_the_last_one() {
+        let (p, _, _d) = player();
+        let (a, b) = (id(&p, "signalrot"), id(&p, "bokeh"));
+        p.play_context(ctx(), &[a, b], None, None);
+        assert_eq!(p.coming(20).len(), 1);
+        p.next();
+        let more = p.coming(20);
+        assert!(!more.is_empty() && more.iter().all(|e| e.auto && e.track_id != a && e.track_id != b));
+        p.set_modes(None, Some(Repeat::All));
+        assert!(p.coming(20).iter().all(|e| !e.auto));
+        p.set_modes(None, Some(Repeat::Off));
+        p.apply_options(&json!({ "autoplay": false }));
+        assert!(p.coming(20).iter().all(|e| !e.auto));
+    }
+
+    #[test]
+    fn dj_mix_sets_its_own_transitions() {
+        let (p, _, _d) = player();
+        let song = |bpm: f64, key: &str, id: i64| Track { id, kind: "music".into(), bpm: Some(bpm), bpm_confidence: Some(0.9), key: Some(key.into()), duration_ms: 200_000, ..Default::default() };
+        let (a, b) = (song(124.0, "8A", 1), song(126.0, "8A", 2));
+        assert!(p.plan(&a, &b).0.is_none());
+        let t = id(&p, "bokeh");
+        p.play_context(Context { kind: DJ_MIX.into(), id: "x".into(), title: "X".into() }, &[t], None, Some(false));
+        let (plan, sync) = p.plan(&a, &b);
+        assert!(plan.is_some_and(|t| t.preset == "blend") && (sync - 124.0 / 126.0).abs() < 1e-9);
     }
 
     #[test]

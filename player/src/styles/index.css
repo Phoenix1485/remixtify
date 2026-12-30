@@ -161,6 +161,7 @@ textarea.field { padding: 10px 14px; resize: vertical; line-height: 1.5; }
   position: fixed; z-index: 80; left: 50%; top: 50%; translate: -50% -50%; width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto;
   padding: 26px; border-radius: var(--r-l); background: #191a29; border: 1px solid var(--line); box-shadow: 0 30px 90px rgb(0 0 0 / 0.5);
 }
+.dialog[data-wide='true'] { width: min(680px, calc(100vw - 32px)); max-width: none; }
 .dialog[data-state='open'] { animation: palette-in 200ms var(--ease-glide); }
 .dialog[data-state='closed'] { animation: palette-out 120ms ease-out forwards; }
 @keyframes fade-in { from { opacity: 0; } }

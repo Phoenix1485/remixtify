@@ -66,7 +66,6 @@ function Login() {
     setBusy(true)
     try {
       await connect(spotifyId)
-      set({ librarySource: 'spotify' })
       toast({ text: t('Mit Spotify verbunden') })
     } catch (err) {
       oops(err)
@@ -191,7 +190,7 @@ function More({ list }: { list: { items: unknown[]; done: boolean; error: unknow
   return <LoadMore onSeen={list.more} />
 }
 
-function LikedPage() {
+export function LikedPage() {
   const list = usePaged<SpTrack>('/me/tracks?limit=50', pickRow as never)
   if (list.error && !list.items.length) return <Failed error={list.error} retry={() => list.retry()} />
   const from = (i: number) => void spotify.play({ uris: list.items.slice(i, i + 300).map((x) => x.uri), shuffle: false })

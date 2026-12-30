@@ -7,6 +7,9 @@ pub struct Entry {
     pub id: u64,
     pub track_id: i64,
     pub manual: bool,
+    /// Vorschlag, der nach dem Ende der gewählten Titel weiterspielt.
+    #[serde(default)]
+    pub auto: bool,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
@@ -50,7 +53,7 @@ const PAST_LIMIT: usize = 200;
 impl Session {
     fn entry(&mut self, track_id: i64, manual: bool) -> Entry {
         self.next_id += 1;
-        Entry { id: self.next_id, track_id, manual }
+        Entry { id: self.next_id, track_id, manual, auto: false }
     }
 
     fn remember(&mut self) {
@@ -97,6 +100,22 @@ impl Session {
             }
             self.upcoming = next;
         }
+    }
+
+    /// Nach dem laufenden Titel käme nichts mehr.
+    pub fn runs_dry(&self) -> bool {
+        self.repeat == Repeat::Off && self.current.is_some() && self.manual.is_empty() && self.upcoming.is_empty()
+    }
+
+    pub fn extend(&mut self, tracks: &[i64]) {
+        for t in tracks {
+            let e = Entry { auto: true, ..self.entry(*t, false) };
+            self.upcoming.push(e);
+        }
+    }
+
+    pub fn drop_auto(&mut self) {
+        self.upcoming.retain(|e| !e.auto);
     }
 
     /// Titel, der ohne Eingriff als Nächstes läuft.
@@ -202,6 +221,8 @@ impl Session {
         self.shuffle = on;
         if on {
             self.upcoming.shuffle(&mut rand::rng());
+        } else if self.current.as_ref().is_some_and(|c| c.auto) {
+            // Die gewählten Titel sind durch, es laufen Vorschläge.
         } else if let Some(at) = self
             .current
             .iter()

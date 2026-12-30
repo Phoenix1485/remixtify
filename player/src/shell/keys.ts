@@ -1,6 +1,5 @@
 import { clamp } from '@/lib/motion'
-import { useLibrary } from '@/state/library'
-import { external, player, useSession } from '@/state/session'
+import { player, useSession } from '@/state/session'
 import { closeTop, useUi } from '@/state/ui'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
@@ -80,7 +79,7 @@ export function handleKey(e: KeyboardEvent) {
     m: player.mute,
     s: player.shuffle,
     r: player.repeat,
-    h: () => external.current ? void external.current.like() : track && void useLibrary.getState().toggleLike(track),
+    h: player.like,
   }
   if (act[k]) {
     e.preventDefault()

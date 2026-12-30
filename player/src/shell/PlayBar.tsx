@@ -1,9 +1,9 @@
-import { AudioLines, ListMusic, Maximize2, MicVocal, MonitorSpeaker, MoreHorizontal, PictureInPicture2, SlidersHorizontal, Timer as TimerIcon, Waypoints } from 'lucide-react'
-import { Popover } from 'radix-ui'
+import { AudioLines, AudioWaveform, ListMusic, Maximize2, MicVocal, MonitorPlay, MonitorSpeaker, MoreHorizontal, Music2, PanelRight, PictureInPicture2, SlidersHorizontal, Timer as TimerIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { openSpotify } from '@/components/SpotifyParts'
 import { CoverImage, CoverSlot } from '@/stage/CoverSlot'
 import { Heart, SeekBar, TransportButtons, Volume } from '@/components/Transport'
-import { IconButton, Menu, type MenuItems } from '@/components/ui'
+import { IconButton, Menu, type MenuEntry, type MenuItems } from '@/components/ui'
 import { api, message } from '@/lib/api'
 import { clock } from '@/lib/clock'
 import { clockTime, number } from '@/lib/format'
@@ -18,10 +18,10 @@ import { useSettings } from '@/state/settings'
 import { useSpotify } from '@/state/spotify'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
-import { DjButton, DockButton } from './Extras'
 import { SpotifyBar } from './SpotifyBar'
 
 const I = { size: 19, strokeWidth: 1.7, 'aria-hidden': true } as const
+const J = { size: 16, strokeWidth: 1.8, 'aria-hidden': true } as const
 
 /** Wechselt Text mit kleinem Hub, wenn ein neuer Titel beginnt. */
 export function SwapText({ id, children, className }: { id: string | number; children: ReactNode; className?: string }) {
@@ -42,7 +42,7 @@ function TrackMeta({ track, compact }: { track: Track; compact: boolean }) {
         </SwapText>
       </div>
       {!compact && track.bpm && (track.bpmConfidence ?? 0) >= 0.35 && (
-        <button type="button" className="wide flex shrink-0 flex-col items-end gap-0.5 text-[0.6875rem] text-soft" onClick={() => go('track', String(track.id))} title={t('Tempo und Tonart aus der Analyse')}>
+        <button type="button" className="wide bar-tempo flex shrink-0 flex-col items-end gap-0.5 text-[0.6875rem] text-soft" onClick={() => go('track', String(track.id))} title={t('Tempo und Tonart aus der Analyse')}>
           <span className="tnum">{number(track.bpm)} BPM</span>
           {track.key && <KeyTag value={track.key} />}
         </button>
@@ -57,55 +57,29 @@ export const KeyTag = ({ value }: { value: string }) => (
   <span className="rounded px-1.5 text-[0.6875rem] font-bold text-[#1a1722]" style={{ background: KEY_HUE(value) }}>{value}</span>
 )
 
-export function Devices() {
+/** Ausgabegeräte als Untermenü. Die Liste lädt bei jedem Öffnen neu, damit eben angeschlossene Geräte erscheinen. */
+function useDeviceItem(open: boolean, foreign: boolean): MenuEntry {
   const current = useSession((s) => s.deviceId)
   const active = useSession((s) => s.deviceName)
-  const [open, setOpen] = useState(false)
-  const [list, setList] = useState<Device[] | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
+  const [list, setList] = useState<Device[]>([])
   useEffect(() => {
-    if (!open) return
+    if (!open || foreign) return
     let gone = false
     api.devices().then((d) => !gone && setList(d)).catch(() => !gone && setList([]))
     return () => {
       gone = true
     }
-  }, [open])
-  const choose = async (id: string | null) => {
-    setBusy(id ?? 'default')
-    try {
-      await api.setDevice(id)
-    } catch (e) {
-      toast({ text: `${message(e)}. ${t('Das bisherige Gerät bleibt aktiv.')}`, tone: 'error' })
-    } finally {
-      setBusy(null)
-    }
+  }, [open, foreign])
+  const icon = <MonitorSpeaker {...J} />
+  if (foreign) return { label: t('Andere Geräte'), icon, run: () => openSpotify('devices') }
+  const choose = (id: string | null) => void api.setDevice(id).catch((e) => toast({ text: `${message(e)}. ${t('Das bisherige Gerät bleibt aktiv.')}`, tone: 'error' }))
+  return {
+    label: t('Ausgabegerät'), icon,
+    sub: [
+      { label: current === null && active ? `${t('Systemstandard')}: ${active}` : t('Systemstandard'), checked: current === null, run: () => choose(null) },
+      ...list.map((d) => ({ label: d.name, checked: current === d.id, run: () => choose(d.id) })),
+    ],
   }
-  const row = (id: string | null, name: string, note: string) => {
-    const on = current === id
-    return (
-      <button key={id ?? 'default'} type="button" className="menu-item !min-h-[48px]" aria-pressed={on} disabled={busy !== null} onClick={() => void choose(id)}>
-        <MonitorSpeaker {...I} size={18} style={{ color: on ? 'var(--action)' : undefined }} />
-        <span className="min-w-0 flex-1"><span className="clip block font-semibold">{name}</span><span className="sub">{busy === (id ?? 'default') ? t('Wird verbunden') : note}</span></span>
-      </button>
-    )
-  }
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild><button type="button" className="icon-btn press wide" aria-label={t('Ausgabegerät')} title={t('Ausgabegerät')} data-on={current !== null}><MonitorSpeaker {...I} /></button></Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content className="menu !w-80" side="top" align="end" sideOffset={14} collisionPadding={12}>
-          <p className="menu-label">{t('Lokale Ausgabe')}</p>
-          {row(null, t('Systemstandard'), active || t('Folgt der Windows-Einstellung'))}
-          {list === null ? <div className="skeleton m-2 h-10" /> : list.map((d) => row(d.id, d.name, d.isDefault ? t('Standardgerät') : t('Verfügbar')))}
-          {list?.length === 0 && <p className="sub p-3">{t('Kein weiteres Gerät gefunden. Schließe eines an und öffne die Liste erneut.')}</p>}
-          <div className="menu-sep" />
-          <div className="px-2.5 py-1.5"><Volume /></div>
-          <button type="button" className="menu-item" onClick={() => { setOpen(false); useUi.getState().go('spotify') }}><Waypoints size={17} aria-hidden /> {t('Spotify öffnen')}</button>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  )
 }
 
 export function Remaining() {
@@ -128,18 +102,17 @@ export function Remaining() {
   )
 }
 
-export function useMoreItems(track: Track | undefined, withStage = true): MenuItems {
+/** Klang, Übergang, Timer und Tempo für den laufenden Titel. */
+function useSoundItems(track: Track | undefined): MenuItems {
   const timer = useSession((s) => s.timer)
   const speed = useSession((s) => s.speed)
-  const { setOverlay, go, setStage } = useUi.getState()
+  const { setOverlay, go } = useUi.getState()
   const next = useSession((s) => s.queue.manual[0] ?? s.queue.upcoming[0])
   const nextTrack = useLibrary((s) => (next ? s.byId.get(next.trackId) : undefined))
-  const J = { size: 16, strokeWidth: 1.8, 'aria-hidden': true } as const
   const foreign = track?.source === 'spotify'
   const minutes = (m: number) => ({ label: t('{n} Minuten', { n: m }), run: () => player.timer({ kind: 'until', endsAt: Date.now() + m * 60000 }) })
   const chapter = track?.chapters.find((c) => clock.now() >= c.startMs && clock.now() < (c.endMs ?? Infinity))
   return [
-    ...(withStage ? [{ label: t('Kinomodus'), icon: <Maximize2 {...J} />, hint: 'F', run: () => setStage('cinema') }] : []),
     ...(foreign ? [] : [{ label: t('Equalizer'), icon: <SlidersHorizontal {...J} />, run: () => go('settings', 'klang') }, {
       label: t('Übergang bearbeiten'), icon: <AudioLines {...J} />, disabled: !track || !nextTrack || track.kind !== 'music' || nextTrack.kind !== 'music' || track.id === nextTrack.id,
       run: () => { useUi.setState({ mixPair: [track!.id, nextTrack!.id] }); setOverlay('mix') },
@@ -157,8 +130,51 @@ export function useMoreItems(track: Track | undefined, withStage = true): MenuIt
     ...(track && track.kind !== 'music'
       ? [{ label: t('Tempo {x}×', { x: number(speed, 2) }), sub: [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5].map((s) => ({ label: `${number(s, 2)}×`, checked: s === speed, run: () => player.speed(s) })) }]
       : []),
-    ...(track ? (['line', ...trackMenu([track])] as MenuItems) : []),
   ]
+}
+
+const cinemaItem = (track: Track | undefined): MenuEntry => ({ label: t('Kinomodus'), icon: <MonitorPlay {...J} />, hint: 'F', disabled: !track, run: () => useUi.getState().setStage('cinema') })
+
+export function useMoreItems(track: Track | undefined): MenuItems {
+  const sound = useSoundItems(track)
+  return [cinemaItem(track), ...sound, ...(track ? (['line', ...trackMenu([track])] as MenuItems) : [])]
+}
+
+/** Menü der Leiste. Hier steht alles, was keinen eigenen Knopf braucht, die Titelaktionen gesammelt in einem Untermenü. */
+function BarMenu({ track }: { track: Track | undefined }) {
+  const [open, setOpen] = useState(false)
+  const { dj, miniOnTop, miniSquare, set } = useSettings()
+  const device = useDeviceItem(open, track?.source === 'spotify')
+  const sound = useSoundItems(track)
+  const items: MenuItems = [
+    { label: t('Großer Player'), icon: <Maximize2 {...J} />, disabled: !track, run: () => useUi.getState().setStage('player') },
+    cinemaItem(track),
+    { label: t('Mini-Player'), icon: <PictureInPicture2 {...J} />, run: () => void api.miniPlayer(true, miniOnTop, miniSquare).catch((e) => toast({ text: message(e), tone: 'error' })) },
+    // Unter 1100 Pixeln bleibt der Player immer unten.
+    ...(window.innerWidth >= 1100 ? [{ label: t('Player nach rechts'), icon: <PanelRight {...J} />, run: () => set({ playerDock: 'right' }) }] : []),
+    { label: t('DJ-Modus'), icon: <AudioWaveform {...J} />, checked: dj, run: () => set({ dj: !dj }) },
+    'line',
+    device,
+    ...sound,
+    ...(track ? (['line', { label: t('Dieser Titel'), icon: <Music2 {...J} />, sub: trackMenu([track]) }] as MenuItems) : []),
+  ]
+  return <Menu side="top" open={open} onOpenChange={setOpen} trigger={<button type="button" className="icon-btn press" aria-label={t('Mehr')}><MoreHorizontal size={20} aria-hidden /></button>} items={items} />
+}
+
+/** Rechte Seite der Leiste, gleich für lokale Musik und Spotify. */
+export function BarTools({ track, children }: { track: Track | undefined; children?: ReactNode }) {
+  const panel = useUi((s) => s.panel)
+  const { setPanel, setStage } = useUi.getState()
+  return (
+    <div className="wide flex items-center justify-end gap-0.5">
+      <Remaining />
+      {children}
+      <IconButton label={t('Songtext')} keys="L" disabled={!track} onClick={() => setStage('lyrics')}><MicVocal {...I} /></IconButton>
+      <IconButton label={t('Warteschlange')} keys="Q" aria-pressed={panel === 'queue'} onClick={() => setPanel(panel === 'queue' ? null : 'queue')}><ListMusic {...I} /></IconButton>
+      <Volume className="bar-volume" />
+      <BarMenu track={track} />
+    </div>
+  )
 }
 
 export function PlayBar(props: { narrow: boolean; covered: boolean }) {
@@ -167,10 +183,6 @@ export function PlayBar(props: { narrow: boolean; covered: boolean }) {
 
 function LocalBar({ narrow, covered }: { narrow: boolean; covered: boolean }) {
   const track = useCurrentTrack()
-  const panel = useUi((s) => s.panel)
-  const { setPanel, setStage } = useUi.getState()
-  const { miniOnTop, miniSquare } = useSettings()
-  const more = useMoreItems(track)
   return (
     <section className="playbar" data-covered={covered} aria-label={t('Wiedergabe')} inert={covered}>
       {track ? <TrackMeta track={track} compact={narrow} /> : (
@@ -183,18 +195,7 @@ function LocalBar({ narrow, covered }: { narrow: boolean; covered: boolean }) {
         <TransportButtons lean={narrow} />
         {!narrow && <SeekBar />}
       </div>
-      <div className="wide flex min-w-0 items-center justify-end gap-0.5">
-        <Remaining />
-        <IconButton label={t('Großer Player')} disabled={!track} onClick={() => setStage('player')}><Maximize2 {...I} size={17} /></IconButton>
-        <IconButton label={t('Songtext')} keys="L" disabled={!track} onClick={() => setStage('lyrics')}><MicVocal {...I} /></IconButton>
-        <IconButton label={t('Warteschlange')} keys="Q" aria-pressed={panel === 'queue'} onClick={() => setPanel(panel === 'queue' ? null : 'queue')}><ListMusic {...I} /></IconButton>
-        <Devices />
-        <DjButton />
-        <DockButton />
-        <IconButton label={t('Mini-Player')} className="max-[1180px]:!hidden" onClick={() => void api.miniPlayer(true, miniOnTop, miniSquare).catch((e) => toast({ text: message(e), tone: 'error' }))}><PictureInPicture2 {...I} /></IconButton>
-        <Volume className="w-[124px] max-[1180px]:w-[36px] max-[1180px]:[&_.slider]:hidden" />
-        <Menu side="top" trigger={<button type="button" className="icon-btn press" aria-label={t('Mehr')}><MoreHorizontal size={20} aria-hidden /></button>} items={more} />
-      </div>
+      <BarTools track={track} />
     </section>
   )
 }

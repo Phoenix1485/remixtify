@@ -1,7 +1,8 @@
-import { Album as AlbumIcon, ExternalLink, FileText, FolderOpen, Heart, Info, ListEnd, ListPlus, ListStart, Pin as PinIcon, PinOff, Play, Plus, Radio, Trash2, User } from 'lucide-react'
+import { Album as AlbumIcon, Blend, Copy, ExternalLink, FileText, FolderOpen, Heart, Info, ListEnd, ListFilter, ListPlus, ListStart, Pencil, Pin as PinIcon, PinOff, Play, Plus, Radio, Trash2, User } from 'lucide-react'
 import type { MenuItems } from '@/components/ui'
 import { api, message } from '@/lib/api'
-import { count } from '@/lib/format'
+import { djOrder } from '@/lib/djmix'
+import { count, number } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import type { Pin, Playlist, Track } from '@/lib/types'
 import { create } from 'zustand'
@@ -17,6 +18,10 @@ const fail = (e: unknown) => void toast({ text: message(e), tone: 'error' })
 
 export type DialogState =
   | { kind: 'playlist'; playlist: Playlist | null; tracks: number[] }
+  | { kind: 'remote'; tracks: Track[] }
+  | { kind: 'smart'; playlist: Playlist | null }
+  | { kind: 'tags'; tracks: Track[] }
+  | { kind: 'close' }
   | { kind: 'feed' }
   | { kind: 'lyrics'; track: Track }
   | { kind: 'timer' }
@@ -54,16 +59,19 @@ export async function deletePlaylist(p: Playlist) {
     const ui = useUi.getState()
     const r = ui.history[ui.index]
     if (r?.view === 'playlist' && r.id === String(p.id)) ui.go('library')
-    toast({ text: t('„{p}“ gelöscht', { p: p.name }), action: { label: t('Rückgängig'), run: () => void api.restorePlaylist(p).catch(fail) } })
+    toast({ text: t('„{p}“ gelöscht', { p: p.name }), action: { label: t('Rückgängig'), run: () => void api.restorePlaylist(p.rules ? { ...p, items: [] } : p).catch(fail) } })
   } catch (e) {
     fail(e)
   }
 }
 
+/** In eine intelligente Playlist lässt sich nichts legen, ihr Inhalt folgt aus Regeln. */
+const fixed = () => useLibrary.getState().playlists.filter((p) => !p.rules)
+
 const playlistMenu = (tracks: Track[]): MenuItems => [
   { label: t('Neue Playlist'), icon: <Plus {...I} />, run: () => useDialog.getState().open({ kind: 'playlist', playlist: null, tracks: tracks.map((x) => x.id) }) },
-  ...(useLibrary.getState().playlists.length ? (['line'] as const) : []),
-  ...useLibrary.getState().playlists.map((p) => ({ label: p.name, run: () => void addToPlaylist(p, tracks) })),
+  ...(fixed().length ? (['line'] as const) : []),
+  ...fixed().map((p) => ({ label: p.name, run: () => void addToPlaylist(p, tracks) })),
 ]
 
 /** Spotify-Titel führen zu Spotify-Zielen. Dateien und eigene Playlists gehören zur lokalen Bibliothek. */
@@ -74,7 +82,10 @@ function spotifyMenu(tracks: Track[]): MenuItems {
   return [
     { label: t('Zur Warteschlange'), icon: <ListEnd {...I} />, run: () => player.enqueue(tracks) },
     { label: t('Zu Lieblingssongs'), icon: <Heart {...I} />, run: () => void likeTracks(tracks) },
-    ...(own.length ? [{ label: t('Zu Playlist hinzufügen'), icon: <ListPlus {...I} />, sub: own.slice(0, 60).map((p) => ({ label: p.name, run: () => void addToSpotify(p, tracks) })) }] : []),
+    {
+      label: t('Zu Playlist hinzufügen'), icon: <ListPlus {...I} />,
+      sub: [{ label: t('Neue Playlist bei Spotify'), icon: <Plus {...I} />, run: () => useDialog.getState().open({ kind: 'remote', tracks }) }, ...(own.length ? (['line'] as const) : []), ...own.slice(0, 60).map((p) => ({ label: p.name, run: () => void addToSpotify(p, tracks) }))],
+    },
     ...(one ? ([
       'line',
       { label: t('Zum Interpreten'), icon: <User {...I} />, run: () => openArtist(one) },
@@ -112,7 +123,7 @@ export function trackMenu(tracks: Track[], extra: MenuItems = []): MenuItems {
   return [
     { label: t('Als Nächstes spielen'), icon: <ListStart {...I} />, run: () => player.enqueue(tracks, true) },
     { label: t('Zur Warteschlange'), icon: <ListEnd {...I} />, run: () => player.enqueue(tracks) },
-    { label: t('Zu Playlist hinzufügen'), icon: <ListPlus {...I} />, sub: playlistMenu(tracks) as Exclude<MenuItems[number], 'line' | { heading: string }>[] },
+    { label: t('Zu Playlist hinzufügen'), icon: <ListPlus {...I} />, sub: playlistMenu(tracks) },
     ...extra,
     ...(one
       ? ([
@@ -131,6 +142,7 @@ export function trackMenu(tracks: Track[], extra: MenuItems = []): MenuItems {
     ...(tracks.every((x) => x.source === 'local')
       ? ([
           'line',
+          { label: t('Tags bearbeiten'), icon: <Pencil {...I} />, run: () => useDialog.getState().open({ kind: 'tags', tracks }) },
           {
             label: t('Medienart'),
             sub: (['music', 'episode', 'chapter'] as const).map((k) => ({
@@ -180,12 +192,29 @@ export function playlistEntries(p: Playlist): MenuItems {
   return [
     { label: t('Wiedergeben'), icon: <Play {...I} />, disabled: !rows.length, run: () => playPlaylist(p) },
     { label: t('Zur Warteschlange'), icon: <ListEnd {...I} />, disabled: !rows.length, run: () => player.enqueue(rows) },
+    djEntry(p.name, String(p.id), rows),
     pinEntry({ kind: 'playlist', id: String(p.id) }),
     'line',
-    { label: t('Bearbeiten'), run: () => useDialog.getState().open({ kind: 'playlist', playlist: p, tracks: [] }) },
+    { label: t('Bearbeiten'), icon: <Pencil {...I} />, run: () => useDialog.getState().open({ kind: 'playlist', playlist: p, tracks: [] }) },
+    ...(p.rules ? [
+      { label: t('Regeln ändern'), icon: <ListFilter {...I} />, run: () => useDialog.getState().open({ kind: 'smart', playlist: p }) },
+      { label: t('Als feste Playlist kopieren'), icon: <Copy {...I} />, disabled: !rows.length, run: () => useDialog.getState().open({ kind: 'playlist', playlist: null, tracks: rows.map((x) => x.id) }) },
+    ] : []),
     { label: t('Löschen'), icon: <Trash2 {...I} />, danger: true, run: () => void deletePlaylist(p) },
   ]
 }
+
+
+/** Ordnet nach Tempo und Tonart und spielt mit Übergängen, die das Backend je Paar wählt. */
+export function playDjMix(title: string, id: string, tracks: Track[]) {
+  const { order, loose } = djOrder(tracks)
+  const speeds = order.slice(0, order.length - loose).map((x) => x.bpm!)
+  if (order.length < 3 || !speeds.length) return void toast({ text: t('Für einen DJ-Mix braucht es drei lokale Titel mit erkanntem Tempo.') })
+  player.play({ kind: 'mix', id, title: t('{x}, DJ-Mix', { x: title }) }, order, 0, false)
+  const range = t('DJ-Mix: {n}, {a} bis {b} BPM.', { n: count(order.length, 'Titel', 'Titel'), a: number(Math.min(...speeds)), b: number(Math.max(...speeds)) })
+  toast({ text: loose ? `${range} ${t('{n} ohne erkanntes Tempo am Ende.', { n: loose })}` : range })
+}
+const djEntry = (title: string, id: string, tracks: Track[]) => ({ label: t('Als DJ-Mix spielen'), icon: <Blend {...I} />, disabled: tracks.filter((x) => x.source !== 'spotify').length < 3, run: () => playDjMix(title, id, tracks) })
 
 export const playAlbum = (a: Album, start?: number, shuffle?: boolean) =>
   player.play({ kind: a.type === 'book' ? 'book' : 'album', id: a.id, title: a.title }, a.tracks, start, shuffle)

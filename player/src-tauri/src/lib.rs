@@ -1,5 +1,7 @@
 pub mod audio;
+pub mod backup;
 pub mod commands;
+pub mod control;
 pub mod covers;
 pub mod db;
 pub mod discord;
@@ -11,7 +13,12 @@ pub mod palette;
 pub mod perf;
 pub mod player;
 pub mod providers;
+pub mod remote;
+pub mod scrobble;
 pub mod session;
+pub mod shortcuts;
+pub mod similar;
+pub mod tray;
 pub mod update;
 pub mod windows;
 
@@ -44,7 +51,12 @@ pub struct App {
     pub levels: AtomicBool,
     pub loopback: audio::loopback::Loopback,
     /// Gesetzt, solange eine fremde Quelle spielt oder pausiert.
-    pub foreign: Mutex<Option<Option<discord::Status>>>,
+    pub foreign: Mutex<Option<control::ForeignNow>>,
+    pub scrobbler: scrobble::Scrobbler,
+    pub remote: remote::Remote,
+    /// Letzte Rückfrage beim Schließen.
+    pub asked: Mutex<Option<Instant>>,
+    pub english: AtomicBool,
     pub data: PathBuf,
     pub cancel_scan: AtomicBool,
     pub minimized: AtomicBool,
@@ -61,13 +73,15 @@ impl App {
 
     /// Gemessen wird nur, solange eine fremde Quelle spielt und jemand hinsieht.
     pub fn sync_loopback(&self) {
-        let playing = matches!(&*self.foreign.lock().unwrap(), Some(Some(_)));
+        let playing = self.foreign.lock().unwrap().as_ref().is_some_and(|f| f.playing);
         self.loopback.set(playing && self.levels.load(Ordering::Relaxed));
     }
 
     pub fn push_discord(&self) {
         if let Some(s) = self.foreign.lock().unwrap().clone() {
-            return self.discord.update(s);
+            let start = model::now_ms() / 1000 - (s.position_ms / 1000.0) as i64;
+            let status = discord::Status { title: s.title, artist: s.artist, album: s.album, start: Some(start), end: Some(start + (s.duration_ms / 1000.0) as i64) };
+            return self.discord.update(s.playing.then_some(status));
         }
         let p = self.player.playback();
         let t = p.track_id.and_then(|i| self.db.track(i).ok().flatten());
@@ -126,16 +140,14 @@ pub fn run() {
     // Testläufe dürfen neben einer geöffneten App starten.
     if !windows::testing() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|h, _, _| {
-            if let Some(w) = h.get_webview_window("main") {
-                let _ = w.unminimize();
-                windows::reveal(&w);
-            }
+            windows::show_main(h);
         }));
     }
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("cover", move |_, req, res| {
             let covers = slot.get().cloned();
             tauri::async_runtime::spawn_blocking(move || {
@@ -157,8 +169,26 @@ pub fn run() {
             let media: Arc<Mutex<Option<media::Media>>> = Arc::default();
             let (notify, changes) = channel::<()>();
             let notify = Mutex::new(notify);
+            let hs = h.clone();
+            let secret: Box<dyn scrobble::Secret> = if windows::testing() { Box::new(scrobble::Volatile::default()) } else { Box::new(scrobble::Keyring) };
+            let base = std::env::var("REMIXTIFY_LISTENBRAINZ").ok().filter(|_| windows::testing()).unwrap_or_else(|| "https://api.listenbrainz.org".into());
+            let scrobbler = scrobble::Scrobbler::new(db.clone(), base, secret, move |s| {
+                let _ = hs.emit("scrobble", s);
+            });
             let hh = h.clone();
+            let (listens, tracks) = (scrobbler.clone(), db.clone());
             let emit: player::Emit = Arc::new(move |name, v| {
+                if name == "listening" || name == "listened" {
+                    // Die erzeugten Demostücke gehören in keine Hörstatistik.
+                    let track = v["trackId"].as_i64().and_then(|i| tracks.track(i).ok().flatten()).filter(|t| t.kind == "music" && (t.source != "demo" || windows::testing()));
+                    if let Some(t) = track {
+                        match (v["startedAt"].as_i64(), v["ms"].as_i64()) {
+                            (Some(at), Some(ms)) => listens.heard(t, at, ms),
+                            _ => listens.playing(t),
+                        }
+                    }
+                    return;
+                }
                 if name == "playback" {
                     let _ = notify.lock().map(|n| n.send(()));
                 }
@@ -192,6 +222,10 @@ pub fn run() {
                 meter: Default::default(),
                 updates: Default::default(),
                 foreign: Default::default(),
+                scrobbler,
+                remote: Default::default(),
+                asked: Default::default(),
+                english: AtomicBool::new(db.get("settings").ok().flatten().is_some_and(|s| s.contains("\"language\":\"en\""))),
                 levels: Default::default(),
                 loopback: loopback.clone(),
                 data: data.clone(),
@@ -212,6 +246,11 @@ pub fn run() {
             let _ = &window;
             *media.lock().unwrap() = media::Media::new(hwnd, Arc::downgrade(&player));
             update::schedule(h.clone());
+            if let Err(e) = tray::create(&h) {
+                log::warn!("Infobereich: {e}");
+            }
+            let hr = h.clone();
+            std::thread::spawn(move || remote::resume(&hr));
             system_sync(h.clone(), changes, media, Arc::downgrade(&player), data);
             Ok(())
         })
@@ -234,6 +273,9 @@ pub fn run() {
             commands::foreign_status, commands::add_spotify_plays, commands::spotify_plays,
             commands::find_lyrics, commands::set_own_lyrics, commands::spotify_control, commands::open_link, commands::reveal_file,
             commands::update_phase, commands::check_update, commands::install_update,
+            commands::set_playlist_rules, commands::cover_from_file, commands::write_tags, commands::write_image,
+            commands::export_backup, commands::import_backup, commands::quit, commands::hide_window, commands::act, commands::set_shortcuts,
+            commands::scrobble_connect, commands::scrobble_disconnect, commands::remote_status, commands::set_remote,
         ])
         .run(tauri::generate_context!())
         .expect("Remixtify konnte nicht gestartet werden");
@@ -264,6 +306,9 @@ fn system_sync(h: tauri::AppHandle, changes: Receiver<()>, media: Arc<Mutex<Opti
             });
             if let Some(m) = media.lock().unwrap().as_mut() {
                 m.update(&s, track.as_ref().map(|t| media::Now { title: &t.title, artist: &t.artist, album: &t.album, cover: cover.as_deref() }));
+            }
+            if app.foreign.lock().unwrap().is_none() {
+                tray::title(&h, track.as_ref().map(|t| (t.title.as_str(), t.artist.as_str())));
             }
             app.push_discord();
         }

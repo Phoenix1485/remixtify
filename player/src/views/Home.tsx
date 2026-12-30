@@ -1,9 +1,9 @@
-import { Dices, FolderPlus, Podcast, Radio, Sunset } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Collage, Cover, LikedCover } from '@/components/Cover'
+import { ArrowDown, ArrowUp, Dices, FolderPlus, Podcast, Radio, SlidersHorizontal, Sunset } from 'lucide-react'
+import { Popover } from 'radix-ui'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Collage, Cover } from '@/components/Cover'
 import { PlayGlyph } from '@/components/glyphs'
-import { Heart } from '@/components/Transport'
-import { Chips, Segment, Swap } from '@/components/ui'
+import { Chips, IconButton, Segment, Swap, Switch } from '@/components/ui'
 import { coverUrl } from '@/lib/api'
 import { useTint } from '@/lib/tint'
 import { count } from '@/lib/format'
@@ -14,8 +14,8 @@ import { quality } from '@/lib/theme'
 import { ticker } from '@/lib/ticker'
 import { BANDS } from '@/looks'
 import { pickFolder } from '@/shell/import'
-import { useLibraryEntries, useSpotifyEntries } from '@/shell/Sidebar'
-import { albumMenu, playAlbum, playlistEntries, playPlaylist, useDialog, openAlbum, openArtist, openTrack, trackMenu } from '@/state/actions'
+import { FromSpotify, useAllEntries, useGrouped } from '@/shell/Sidebar'
+import { albumMenu, playAlbum, playlistEntries, playPlaylist, useDialog, openAlbum, openTrack, trackMenu } from '@/state/actions'
 import { playlistTracks, primaryArtist, useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
 import { since, usePlays, useTops } from '@/state/plays'
@@ -25,6 +25,7 @@ import { player, useCurrentTrack, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { useRouteState, useUi } from '@/state/ui'
 import { Card, Empty, More, Section, useRunning } from './bits'
+import { HOME_SECTIONS, homeOrder, moved, type SectionId } from './home-sections'
 
 export function greeting(hour: number): string {
   if (hour < 5) return 'Gute Nacht'
@@ -155,20 +156,8 @@ function Hero() {
       <HeroScene />
       <div className="min-w-0">
         <h1 className="clip">{name ? `${hello}, ${name}` : hello}</h1>
-        <div className="mt-3 min-h-[46px]">
-          {track ? (
-            <>
-              <button type="button" className="clip block max-w-full text-left text-[1.3125rem] leading-7 font-bold tracking-tight hover:underline" onClick={() => openTrack(track)}>{track.title}</button>
-              <button type="button" className="clip block max-w-full text-left text-soft hover:text-ink hover:underline" onClick={() => openArtist(track)}>{track.artist}</button>
-            </>
-          ) : (
-            <p className="text-soft">{t('Wähle etwas aus deiner Bibliothek oder lass dich überraschen.')}</p>
-          )}
-        </div>
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
-          <button type="button" className="btn btn-primary press min-w-[92px]" onClick={player.toggle}>{playing ? t('Pause') : t('Abspielen')}</button>
-          <button type="button" className="btn press" onClick={player.surprise}><Dices size={17} strokeWidth={1.8} aria-hidden /> {t('Überrasch mich')}</button>
-          {track && <Heart track={track} size={20} />}
+          <button type="button" className="btn btn-primary press" onClick={player.surprise}><Dices size={17} strokeWidth={1.8} aria-hidden /> {t('Überrasch mich')}</button>
           <button type="button" className="btn press" onClick={() => setOverlay('recap')}><Sunset size={17} strokeWidth={1.8} aria-hidden /> {t('Rückblick')}</button>
         </div>
       </div>
@@ -181,17 +170,14 @@ const FILTERS = ['all', 'music', 'podcasts', 'books'] as const
 type Filter = (typeof FILTERS)[number]
 
 function QuickTiles({ filter }: { filter: Filter }) {
-  const own = useLibraryEntries()
-  const foreign = useSpotifyEntries()
-  const connected = useSpotify((s) => s.connected)
-  const source = useSettings((s) => s.librarySource)
+  const all = useAllEntries()
+  const grouped = useGrouped()
   const byId = useLibrary((s) => s.byId)
   const playlists = useLibrary((s) => s.playlists)
   const entries = useMemo(() => {
     const empty = new Set(playlists.filter((p) => !playlistTracks(p, byId).length).map((p) => String(p.id)))
-    const local = own.filter((e) => e.kind !== 'playlist' || !empty.has(e.id))
-    return connected ? (source === 'spotify' ? [...foreign, ...local] : [...local, ...foreign]) : local
-  }, [own, foreign, connected, source, playlists, byId])
+    return all.filter((e) => e.foreign || e.kind !== 'playlist' || !empty.has(e.id))
+  }, [all, playlists, byId])
   const recents = useSettings((s) => s.recents)
   const pins = useLibrary((s) => s.pins)
   const { go } = useUi.getState()
@@ -210,13 +196,13 @@ function QuickTiles({ filter }: { filter: Filter }) {
   return (
     <div className="quick-grid mt-4">
       {list.map((e) => (
-        <Tile key={`${e.view}:${e.kind}:${e.id}`} kind={e.kind} id={e.id} title={e.title} sub={connected && e.view === 'liked' ? `${t('Lokal')}, ${e.sub}` : e.sub} cover={e.cover} art={e.art} onOpen={() => go(e.view, e.kind === 'liked' && e.view === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />
+        <Tile key={`${e.view}:${e.kind}:${e.id}`} kind={e.kind} id={e.id} title={e.title} sub={e.sub} foreign={grouped && e.foreign} cover={e.cover} art={e.art} onOpen={() => go(e.view, e.view === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />
       ))}
     </div>
   )
 }
 
-function Tile({ kind, id, title, sub, cover, art, onOpen, onPlay, onMenu }: { kind: string; id: string; title: string; sub: string; cover: string | null; art: React.ReactNode; onOpen: () => void; onPlay: () => void; onMenu?: (e: React.MouseEvent) => void }) {
+function Tile({ kind, id, title, sub, cover, art, foreign, onOpen, onPlay, onMenu }: { kind: string; id: string; title: string; sub: string; cover: string | null; art: React.ReactNode; foreign?: boolean; onOpen: () => void; onPlay: () => void; onMenu?: (e: React.MouseEvent) => void }) {
   const { here } = useRunning(kind, id)
   const tint = useTint(cover)
   return (
@@ -224,7 +210,7 @@ function Tile({ kind, id, title, sub, cover, art, onOpen, onPlay, onMenu }: { ki
       <span className="h-12 w-12 [&_.cover]:rounded-[9px]">{art}</span>
       <button type="button" className="stretch min-w-0 pr-11 text-left" onClick={onOpen}>
         <span className="clip block font-semibold" style={{ color: here ? 'var(--action)' : undefined }}>{title}</span>
-        <span className="sub clip block">{sub}</span>
+        <span className="sub flex min-w-0 items-center gap-1">{foreign && <FromSpotify />}<span className="clip">{sub}</span></span>
       </button>
       <button type="button" className="play-main press tile-play absolute right-2.5" aria-label={t('{x} spielen', { x: title })} onClick={here ? player.toggle : onPlay}><PlayGlyph size={18} /></button>
     </div>
@@ -257,7 +243,6 @@ function Listening() {
   const [kind, setKind] = useRouteState<'tracks' | 'albums' | 'artists'>('best', 'tracks')
   const { list } = usePlays(from)
   const tops = useTops(list)
-  const sp = useSpotify()
   const lib = useLibrary()
   const { go } = useUi.getState()
   const recent = useMemo(() => [...new Map((list ?? []).filter((x) => x.track.kind === 'music').map((x) => [x.track.id, x.track])).values()].slice(0, ROWS), [list])
@@ -279,72 +264,108 @@ function Listening() {
           </Section>
         </div>
       )}
-      {sp.connected && sp.playlists.length > 0 && <Section title={t('Playlists von Spotify')} action={<More label={t('Alle anzeigen')} onClick={() => go('spotify')} />}><div className="shelf">{sp.playlists.slice(0, 14).map((p) => <Card key={p.id} title={p.name} sub={p.owner?.display_name ?? t('Playlist')} art={<Cover id={picture(p.images)} name={p.name} size={384} />} onOpen={() => go('spotify', `playlist:${p.id}`)} onPlay={() => void spotify.play({ context: p.uri })} />)}</div></Section>}
-      {sp.connected && sp.albums.length > 0 && <Section title={t('Gespeicherte Alben von Spotify')}><div className="shelf">{sp.albums.slice(0, 14).map((a) => <Card key={a.id} title={a.name} sub={a.artists.map((x) => x.name).join(', ')} art={<Cover id={picture(a.images)} name={a.name} size={384} />} onOpen={() => go('spotify', `album:${a.id}`)} onPlay={() => void spotify.play({ context: a.uri })} />)}</div></Section>}
     </>
+  )
+}
+
+/** Reihenfolge und Sichtbarkeit der Abschnitte. */
+function Arrange() {
+  const { homeHidden, set } = useSettings()
+  const order = homeOrder(useSettings())
+  const changed = homeHidden.length > 0 || order.some((id, i) => id !== HOME_SECTIONS[i]!.id)
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild><button type="button" className="icon-btn press ml-auto" aria-label={t('Startseite anpassen')} title={t('Startseite anpassen')}><SlidersHorizontal size={18} strokeWidth={1.7} aria-hidden /></button></Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className="menu !w-[340px] !max-w-[calc(100vw-24px)]" align="end" sideOffset={8} collisionPadding={12} aria-label={t('Startseite anpassen')}>
+          <p className="menu-label">{t('Abschnitte der Startseite')}</p>
+          <ul>
+            {order.map((id, i) => {
+              const name = t(HOME_SECTIONS.find((s) => s.id === id)!.name)
+              const on = !homeHidden.includes(id)
+              return (
+                <li key={id} className="flex items-center gap-1 py-0.5 pr-1.5 pl-2.5">
+                  <span className={`clip flex-1 text-[0.8125rem] font-semibold ${on ? '' : 'text-faint'}`}>{name}</span>
+                  <IconButton label={t('{x} nach oben', { x: name })} className="!h-9 !w-9" disabled={i === 0} onClick={() => set({ homeOrder: moved(order, id, -1) })}><ArrowUp size={16} aria-hidden /></IconButton>
+                  <IconButton label={t('{x} nach unten', { x: name })} className="!h-9 !w-9" disabled={i === order.length - 1} onClick={() => set({ homeOrder: moved(order, id, 1) })}><ArrowDown size={16} aria-hidden /></IconButton>
+                  <Switch label={t('{x} zeigen', { x: name })} checked={on} onChange={(v) => set({ homeHidden: v ? homeHidden.filter((x) => x !== id) : [...homeHidden, id] })} />
+                </li>
+              )
+            })}
+          </ul>
+          {changed && <><div className="menu-sep" /><button type="button" className="menu-item" onClick={() => set({ homeOrder: [], homeHidden: [] })}>{t('Zurücksetzen')}</button></>}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 
 export default function Home() {
   const [filter, setFilter] = useRouteState<Filter>('filter', 'all')
-  const { playlists: all, albums, artists, byId, feeds, episodes, books, tracks, liked } = useLibrary()
-  const connected = useSpotify((s) => s.connected)
+  const { playlists: all, albums, artists, byId, feeds, episodes, books, tracks } = useLibrary()
+  const sp = useSpotify()
+  const { homeHidden, libraryFrom } = useSettings()
+  const order = homeOrder(useSettings())
   const { go } = useUi.getState()
+  const [mine, theirs] = [!sp.connected || libraryFrom !== 'spotify', sp.connected && libraryFrom !== 'local']
   const playlists = useMemo(() => all.filter((p) => playlistTracks(p, byId).length > 0), [all, byId])
   const newest = useMemo(() => [...albums.values()].sort((a, b) => b.addedAt - a.addedAt).slice(0, 14), [albums])
   const openEpisodes = useMemo(() => episodes.filter((e) => !e.finished).sort((a, b) => Number(b.positionMs > 0) - Number(a.positionMs > 0) || (b.publishedAt ?? 0) - (a.publishedAt ?? 0)).slice(0, 12), [episodes])
   const music = filter === 'all' || filter === 'music'
+  const empty = !tracks.length && !sp.connected && music
+  const badge = mine && theirs ? t('Lokal') : undefined
+
+  const sections: Record<SectionId, () => ReactNode> = {
+    quick: () => !empty && <QuickTiles filter={filter} />,
+    listening: () => music && <Listening />,
+    playlists: () => {
+      const own = mine ? playlists.slice(0, 14).map((p) => {
+        const rows = playlistTracks(p, byId)
+        const names = [...new Set(rows.map((r) => primaryArtist(r.track.artist)))].slice(0, 3).join(', ')
+        return <Card key={p.id} title={p.name} sub={names || t('Leer')} badge={badge} art={<Collage ids={rows.map((r) => r.track.cover)} name={p.name} size={384} />} onOpen={() => go('playlist', String(p.id))} onPlay={() => playPlaylist(p)} onMenu={(e) => openMenu(e, playlistEntries(p))} />
+      }) : []
+      const foreign = theirs ? sp.playlists.slice(0, 14).map((p) => <Card key={p.id} title={p.name} sub={p.owner?.display_name ?? t('Playlist')} art={<Cover id={picture(p.images)} name={p.name} size={384} />} onOpen={() => go('spotify', `playlist:${p.id}`)} onPlay={() => void spotify.play({ context: p.uri })} />) : []
+      return music && own.length + foreign.length > 0 && <Section title={t('Deine Playlists')} action={<More label={t('Alle anzeigen')} onClick={() => go('library', undefined, { filter: 'playlist' })} />}><div className="shelf">{own}{foreign}</div></Section>
+    },
+    newest: () => music && mine && newest.length > 0 && (
+      <Section title={t('Neu in der Bibliothek')}>
+        <div className="shelf">{newest.map((a) => <Card key={a.id} title={a.title} sub={a.artist} art={<Cover id={a.cover} name={a.title} size={384} />} onOpen={() => go('album', a.id)} onPlay={() => playAlbum(a)} onMenu={(e) => openMenu(e, albumMenu(a))} />)}</div>
+      </Section>
+    ),
+    saved: () => music && theirs && sp.albums.length > 0 && <Section title={t('Gespeicherte Alben von Spotify')}><div className="shelf">{sp.albums.slice(0, 14).map((a) => <Card key={a.id} title={a.name} sub={a.artists.map((x) => x.name).join(', ')} art={<Cover id={picture(a.images)} name={a.name} size={384} />} onOpen={() => go('spotify', `album:${a.id}`)} onPlay={() => void spotify.play({ context: a.uri })} />)}</div></Section>,
+    artists: () => music && mine && artists.size > 1 && (
+      <Section title={t('Interpreten')}>
+        <div className="shelf">{[...artists.values()].sort((a, b) => b.tracks.length - a.tracks.length).slice(0, 14).map((a) => <Card key={a.id} title={a.name} sub={count(a.tracks.length, 'Titel', 'Titel')} art={<Cover id={a.cover} name={a.name} size={384} round />} onOpen={() => go('artist', a.id)} onPlay={() => player.play({ kind: 'artist', id: a.id, title: a.name }, a.tracks)} />)}</div>
+      </Section>
+    ),
+    episodes: () => filter !== 'music' && filter !== 'books' && (openEpisodes.length > 0 || filter === 'podcasts') && (
+      <Section title={t('Folgen für dich')} action={feeds.length > 0 && <More label={t('Alle Podcasts')} onClick={() => go('podcasts')} />}>
+        {openEpisodes.length ? (
+          <div className="shelf">{openEpisodes.map((e) => <Card key={e.id} title={e.title} sub={e.album} art={<Cover id={e.cover} name={e.album} size={384} />} onOpen={() => go('episode', String(e.id))} onPlay={() => player.play({ kind: 'podcast', id: String(e.feedId ?? e.album), title: e.album }, [e], 0)} />)}</div>
+        ) : (
+          <Empty title={t('Noch keine Podcasts')} text={t('Abonniere einen Feed über seine Adresse oder binde einen Ordner mit Folgen ein.')}><button type="button" className="btn btn-primary press" onClick={() => useDialog.getState().open({ kind: 'feed' })}><Podcast size={17} aria-hidden /> {t('Podcast abonnieren')}</button></Empty>
+        )}
+      </Section>
+    ),
+    books: () => filter !== 'music' && filter !== 'podcasts' && (books.size > 0 || filter === 'books') && (
+      <Section title={t('Hörbücher')}>
+        {books.size ? (
+          <div className="shelf">{[...books.values()].map((b) => <Card key={b.id} title={b.title} sub={b.artist} art={<Cover id={b.cover} name={b.title} size={384} />} onOpen={() => go('book', b.id)} onPlay={() => playAlbum(b)} />)}</div>
+        ) : (
+          <Empty title={t('Noch keine Hörbücher')} text={t('Ein Ordner pro Buch genügt. M4B-Dateien bringen ihre Kapitel mit.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder('chapter')}><FolderPlus size={17} aria-hidden /> {t('Hörbuchordner einbinden')}</button></Empty>
+        )}
+      </Section>
+    ),
+  }
+  // Wer gezielt nach Podcasts oder Hörbüchern filtert, will sie sehen, auch wenn der Abschnitt sonst ausgeblendet ist.
+  const asked: Partial<Record<Filter, SectionId>> = { podcasts: 'episodes', books: 'books' }
   return (
     <>
       <Hero />
-      <div className="mt-5"><Chips label={t('Inhalte filtern')} value={filter} onChange={(v) => setFilter(v ?? 'all')} options={[{ value: 'all', label: t('Alle') }, { value: 'music', label: t('Musik') }, { value: 'podcasts', label: t('Podcasts') }, { value: 'books', label: t('Hörbücher') }]} /></div>
+      <div className="mt-5 flex items-center gap-3"><Chips label={t('Inhalte filtern')} value={filter} onChange={(v) => setFilter(v ?? 'all')} options={[{ value: 'all', label: t('Alle') }, { value: 'music', label: t('Musik') }, { value: 'podcasts', label: t('Podcasts') }, { value: 'books', label: t('Hörbücher') }]} /><Arrange /></div>
       <Swap id={filter} order={FILTERS.indexOf(filter)}>
-      {!tracks.length && !connected && filter !== 'podcasts' && filter !== 'books' ? (
-        <div className="mt-6"><Empty title={t('Hier beginnt deine Sammlung')} text={t('Binde einen Musikordner ein oder melde dich mit Spotify an.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder()}><FolderPlus size={17} aria-hidden /> {t('Musikordner einbinden')}</button><button type="button" className="btn press" onClick={() => go('spotify')}><Radio size={17} aria-hidden /> {t('Mit Spotify anmelden')}</button></Empty></div>
-      ) : (
-        <QuickTiles filter={filter} />
-      )}
-      {music && <Listening />}
-      {music && playlists.length > 0 && (
-        <Section title={t('Deine Mixe')} action={<More label={t('Alle anzeigen')} onClick={() => go('library')} />}>
-          <div className="shelf">
-            {playlists.slice(0, 12).map((p) => {
-              const rows = playlistTracks(p, byId)
-              const names = [...new Set(rows.map((r) => primaryArtist(r.track.artist)))].slice(0, 3).join(', ')
-              return <Card key={p.id} title={p.name} sub={names || t('Leer')} art={<Collage ids={rows.map((r) => r.track.cover)} name={p.name} size={384} />} onOpen={() => go('playlist', String(p.id))} onPlay={rows.length ? () => playPlaylist(p) : undefined} onMenu={(e) => openMenu(e, playlistEntries(p))} />
-            })}
-            {liked.length > 0 && <Card title={t('Lieblingssongs')} sub={count(liked.length, 'Titel', 'Titel')} art={<LikedCover />} onOpen={() => go('liked')} />}
-          </div>
-        </Section>
-      )}
-      {music && newest.length > 0 && (
-        <Section title={t('Neu in der Bibliothek')}>
-          <div className="shelf">{newest.map((a) => <Card key={a.id} title={a.title} sub={a.artist} art={<Cover id={a.cover} name={a.title} size={384} />} onOpen={() => go('album', a.id)} onPlay={() => playAlbum(a)} onMenu={(e) => openMenu(e, albumMenu(a))} />)}</div>
-        </Section>
-      )}
-      {music && artists.size > 1 && (
-        <Section title={t('Interpreten')}>
-          <div className="shelf">{[...artists.values()].sort((a, b) => b.tracks.length - a.tracks.length).slice(0, 14).map((a) => <Card key={a.id} title={a.name} sub={count(a.tracks.length, 'Titel', 'Titel')} art={<Cover id={a.cover} name={a.name} size={384} round />} onOpen={() => go('artist', a.id)} onPlay={() => player.play({ kind: 'artist', id: a.id, title: a.name }, a.tracks)} />)}</div>
-        </Section>
-      )}
-      {filter !== 'music' && filter !== 'books' && (openEpisodes.length > 0 || filter === 'podcasts') && (
-        <Section title={t('Folgen für dich')} action={feeds.length > 0 && <More label={t('Alle Podcasts')} onClick={() => go('podcasts')} />}>
-          {openEpisodes.length ? (
-            <div className="shelf">{openEpisodes.map((e) => <Card key={e.id} title={e.title} sub={e.album} art={<Cover id={e.cover} name={e.album} size={384} />} onOpen={() => go('episode', String(e.id))} onPlay={() => player.play({ kind: 'podcast', id: String(e.feedId ?? e.album), title: e.album }, [e], 0)} />)}</div>
-          ) : (
-            <Empty title={t('Noch keine Podcasts')} text={t('Abonniere einen Feed über seine Adresse oder binde einen Ordner mit Folgen ein.')}><button type="button" className="btn btn-primary press" onClick={() => useDialog.getState().open({ kind: 'feed' })}><Podcast size={17} aria-hidden /> {t('Podcast abonnieren')}</button></Empty>
-          )}
-        </Section>
-      )}
-      {filter !== 'music' && filter !== 'podcasts' && (books.size > 0 || filter === 'books') && (
-        <Section title={t('Hörbücher')}>
-          {books.size ? (
-            <div className="shelf">{[...books.values()].map((b) => <Card key={b.id} title={b.title} sub={b.artist} art={<Cover id={b.cover} name={b.title} size={384} />} onOpen={() => go('book', b.id)} onPlay={() => playAlbum(b)} />)}</div>
-          ) : (
-            <Empty title={t('Noch keine Hörbücher')} text={t('Ein Ordner pro Buch genügt. M4B-Dateien bringen ihre Kapitel mit.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder('chapter')}><FolderPlus size={17} aria-hidden /> {t('Hörbuchordner einbinden')}</button></Empty>
-          )}
-        </Section>
-      )}
+        {empty && <div className="mt-6"><Empty title={t('Hier beginnt deine Sammlung')} text={t('Binde einen Musikordner ein oder melde dich mit Spotify an.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder()}><FolderPlus size={17} aria-hidden /> {t('Musikordner einbinden')}</button><button type="button" className="btn press" onClick={() => go('spotify')}><Radio size={17} aria-hidden /> {t('Mit Spotify anmelden')}</button></Empty></div>}
+        {order.map((id) => (asked[filter] === id || !homeHidden.includes(id)) && <div key={id} data-home={id}>{sections[id]()}</div>)}
       </Swap>
     </>
   )

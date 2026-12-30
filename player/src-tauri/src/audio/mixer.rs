@@ -459,6 +459,23 @@ pub fn auto_transition(a: &Beat, b: &Beat, seconds: f64, beatmatch: bool) -> Opt
     Some(Transition { preset: "auto".into(), start_out, start_in, duration, volume, eq, filter, beatmatch: matched })
 }
 
+/// Übergang im DJ-Mix. Was in Tempo und Tonart passt, liegt lange übereinander, alles andere wechselt schnell.
+pub fn dj_transition(a: &Beat, b: &Beat, keys_fit: bool) -> Option<Transition> {
+    let (bars, id) = match (sync_ratio(a, b).is_some(), keys_fit) {
+        (true, true) => (16.0, "blend"),
+        (true, false) => (8.0, "surge"),
+        (false, _) => (4.0, "echo"),
+    };
+    let seconds = a.bar().map_or(6.0, |bar| bars * bar).min(32.0);
+    let mut t = auto_transition(a, b, seconds, true)?;
+    let (_, volume, eq, filter) = PRESETS.into_iter().find(|p| p.0 == id)?;
+    t.volume = volume;
+    t.filter = filter;
+    t.eq = if a.reliable().is_some() { eq } else { EqCurve::None };
+    t.preset = id.into();
+    Some(t)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::synth::{SynthSource, find};
@@ -488,6 +505,18 @@ mod tests {
             filter: FilterCurve::None,
             beatmatch: false,
         }
+    }
+
+    #[test]
+    fn dj_mix_blends_what_fits_and_cuts_the_rest() {
+        let beat = |bpm: f64, confidence: f64| Beat { bpm: Some(bpm), confidence, first: 0.0, duration: 240.0 };
+        let fit = dj_transition(&beat(124.0, 0.9), &beat(126.0, 0.9), true).unwrap();
+        assert!(fit.beatmatch && fit.preset == "blend" && (fit.duration - 16.0 * 240.0 / 124.0).abs() < 0.01);
+        let clash = dj_transition(&beat(124.0, 0.9), &beat(126.0, 0.9), false).unwrap();
+        assert!(clash.duration < fit.duration && clash.preset == "surge");
+        let far = dj_transition(&beat(124.0, 0.9), &beat(90.0, 0.9), true).unwrap();
+        assert!(!far.beatmatch && far.duration < clash.duration);
+        assert!(dj_transition(&beat(124.0, 0.1), &beat(90.0, 0.1), true).unwrap().eq == EqCurve::None);
     }
 
     #[test]

@@ -9,9 +9,9 @@
 | Ende zu Ende | `npm run test:e2e` | die gebaute App über das DevTools-Protokoll |
 | Messung | `npm run bench` | siehe PERFORMANCE.md |
 
-Stand 30. Dezember 2026: 86 Rust-, 42 Frontend- und 81 End-to-End-Tests bestanden.
+Stand 30. Dezember 2026: 100 Rust-, 53 Frontend- und 99 End-to-End-Tests bestanden.
 
-Einzelne E2E-Gruppen: `npm run test:e2e -- text system`. Gruppen: `uebergaenge`, `text`, `bibliothek`, `dateien`, `ansichten`, `spotify`, `system`. `dateien` erzeugt seine Audiodateien mit ffmpeg.
+Einzelne E2E-Gruppen: `npm run test:e2e -- text system`. Gruppen: `uebergaenge`, `text`, `bibliothek`, `dateien`, `ansichten`, `spotify`, `funktionen`, `system`. Mit `SHOTS=<Ordner>` legen `funktionen`, `dateien` und `spotify` Bilder ab. Mehr als drei Gruppen gleichzeitig verfälschen zeitkritische Tests. `dateien` erzeugt seine Audiodateien mit ffmpeg.
 
 Testläufe öffnen das Fenster bei −20000 Pixeln, ohne Fokus und Taskleiste, mit stummer Senke und eigenem Datenordner. Liegt das Fenster doch auf einem Bildschirm, bricht der Lauf ab.
 
@@ -40,5 +40,7 @@ Testläufe öffnen das Fenster bei −20000 Pixeln, ohne Fokus und Taskleiste, m
 `node tests/e2e/spotify-sdk.mjs` lädt das echte Web Playback SDK und erwartet, dass Spotify den erfundenen Zugang ablehnt.
 
 `node tests/e2e/update.mjs` fragt den echten Update-Kanal ab, lädt eine neuere Version und prüft den Knopf. Es installiert nichts.
+
+`node tests/e2e/system.mjs` prüft das Symbol im Infobereich und globale Tasten am echten System.
 
 `node tests/e2e/shots.mjs <Ordner> [Filter]` erzeugt Bilder aller Ansichten bei 1280 × 800 für den Vergleich mit den Referenzen.

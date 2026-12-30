@@ -48,9 +48,9 @@ pub fn install(db: &Db) -> Result<(), String> {
     if fresh {
         let id = |key: &str| db.track_by_uri(&format!("demo:{key}")).ok().flatten().map(|t| t.id);
         let ids = |keys: &[&str]| keys.iter().filter_map(|k| id(k)).collect::<Vec<_>>();
-        db.create_playlist(PLAYLISTS[0], None, &ids(&["nachtfaehre", "bokeh", "ocker", "letzte-linie"]))?;
-        db.create_playlist(PLAYLISTS[1], None, &ids(&["kiosk", "formen", "fuge", "scherbenlicht", "ocker"]))?;
-        let night = db.create_playlist(PLAYLISTS[2], None, &ids(&["signalrot", "tiefdruck", "funkloch", "glashaus", "nachtfaehre"]))?;
+        db.create_playlist(PLAYLISTS[0], None, &ids(&["nachtfaehre", "bokeh", "ocker", "letzte-linie"]), None)?;
+        db.create_playlist(PLAYLISTS[1], None, &ids(&["kiosk", "formen", "fuge", "scherbenlicht", "ocker"]), None)?;
+        let night = db.create_playlist(PLAYLISTS[2], None, &ids(&["signalrot", "tiefdruck", "funkloch", "glashaus", "nachtfaehre"]), None)?;
         for (i, k) in ["nachtfaehre", "scherbenlicht", "ocker", "signalrot", "bokeh"].iter().enumerate() {
             if let Some(t) = id(k) {
                 db.set_liked(t, Some(now - i as i64 * 60_000))?;
@@ -70,12 +70,12 @@ mod tests {
     #[test]
     fn removing_takes_the_playlists_but_not_own_ones() {
         let db = Db::memory().unwrap();
-        db.create_playlist("Eigene", None, &[]).unwrap();
+        db.create_playlist("Eigene", None, &[], None).unwrap();
         for _ in 0..3 {
             install(&db).unwrap();
             remove(&db).unwrap();
         }
-        db.create_playlist("Heimweg", None, &[]).unwrap();
+        db.create_playlist("Heimweg", None, &[], None).unwrap();
         tidy(&db).unwrap();
         let l = db.library().unwrap();
         assert!(l.tracks.is_empty());

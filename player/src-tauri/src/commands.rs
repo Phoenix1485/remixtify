@@ -1,6 +1,7 @@
 use crate::{
-    App,
+    App, backup,
     audio::{dsp::AudioSettings, mixer::Transition, output},
+    control::{self, ForeignNow},
     covers::dir_size,
     lyrics::{self, Lyrics},
     model::*,
@@ -12,7 +13,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{path::Path, sync::atomic::Ordering};
+use std::{collections::HashMap, path::Path, sync::atomic::Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 type R<T> = Result<T, String>;
@@ -31,6 +32,7 @@ pub fn boot(h: AppHandle, app: S) -> R<Value> {
         "platform": std::env::consts::OS,
         "version": h.package_info().version.to_string(),
         "update": app.updates.phase(),
+        "scrobble": app.scrobbler.status(),
         "userName": std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default(),
         "startupMs": app.started.elapsed().as_millis() as u64,
     }))
@@ -132,8 +134,8 @@ pub fn set_pins(h: AppHandle, app: S, pins: Vec<Pin>) -> R<()> {
 }
 
 #[tauri::command(async)]
-pub fn create_playlist(h: AppHandle, app: S, name: String, folder: Option<String>, tracks: Vec<i64>) -> R<i64> {
-    let id = app.db.create_playlist(name.trim(), folder.as_deref(), &tracks)?;
+pub fn create_playlist(h: AppHandle, app: S, name: String, folder: Option<String>, tracks: Vec<i64>, rules: Option<Value>) -> R<i64> {
+    let id = app.db.create_playlist(name.trim(), folder.as_deref(), &tracks, rules.as_ref())?;
     changed(&h);
     Ok(id)
 }
@@ -151,6 +153,13 @@ pub fn update_playlist(h: AppHandle, app: S, id: i64, name: String, description:
 #[tauri::command(async)]
 pub fn set_playlist_items(h: AppHandle, app: S, id: i64, items: Vec<PlaylistItem>) -> R<()> {
     app.db.set_playlist_items(id, &items)?;
+    changed(&h);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn set_playlist_rules(h: AppHandle, app: S, id: i64, rules: Value) -> R<()> {
+    app.db.set_playlist_rules(id, &rules)?;
     changed(&h);
     Ok(())
 }
@@ -273,6 +282,45 @@ pub fn set_kind(h: AppHandle, app: S, ids: Vec<i64>, kind: String) -> R<()> {
     app.db.set_kind(&ids, &kind)?;
     changed(&h);
     Ok(())
+}
+
+/// Legt ein Bild für die Vorschau ab und nennt seine Nummer. Die Dateien ändern sich dabei nicht.
+#[tauri::command(async)]
+pub fn cover_from_file(app: S, path: String) -> R<String> {
+    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    if size > 25_000_000 {
+        return Err("Das Bild ist größer als 25 MB".into());
+    }
+    let data = std::fs::read(&path).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
+    app.covers.store(&data).ok_or("Das ist kein lesbares Bild".into())
+}
+
+/// Schreibt Tags in die Dateien. `cover` nennt ein abgelegtes Bild, ein leerer Text entfernt es.
+#[tauri::command(async)]
+pub fn write_tags(h: AppHandle, app: S, ids: Vec<i64>, patch: local::TagPatch, cover: Option<String>) -> R<Vec<String>> {
+    let image = match cover.as_deref() {
+        Some(id) if !id.is_empty() => Some(app.covers.get(id, None).ok_or("Cover nicht gefunden")?.0),
+        _ => None,
+    };
+    let mut failed = vec![];
+    for id in ids {
+        let Some(t) = app.db.track(id)?.filter(|t| t.source == "local") else { continue };
+        let path = Path::new(&t.uri);
+        let edit = match (&cover, &image) {
+            (None, _) => local::CoverEdit::Keep,
+            (_, Some(d)) => local::CoverEdit::Set(d.clone()),
+            _ => local::CoverEdit::Remove,
+        };
+        let done = local::write_tags(path, &patch, edit).and_then(|()| local::read_track(path, &app.covers, &t.kind)).and_then(|x| {
+            app.db.set_fingerprint(id, x.0.fingerprint.as_deref())?;
+            app.db.upsert(&[x])
+        });
+        if let Err(e) = done {
+            failed.push(format!("{}: {e}", t.title));
+        }
+    }
+    changed(&h);
+    Ok(failed)
 }
 
 #[tauri::command(async)]
@@ -442,6 +490,11 @@ pub fn palette(app: S, cover: String) -> R<Option<Palette>> {
 #[tauri::command(async)]
 pub fn save_settings(w: tauri::WebviewWindow, app: S, settings: Value) -> R<()> {
     app.db.put("settings", &settings.to_string())?;
+    app.player.apply_options(&settings);
+    let english = settings["language"] == "en";
+    if app.english.swap(english, Ordering::Relaxed) != english {
+        crate::tray::refresh(w.app_handle());
+    }
     // Der Absender steht dabei, damit sein eigener, inzwischen veralteter Stand nichts überschreibt.
     let _ = w.emit("settings", json!({ "from": w.label(), "settings": settings }));
     Ok(())
@@ -454,6 +507,58 @@ pub fn write_file(path: String, contents: String) -> R<()> {
         return Err("Nur JSON, LRC und M3U8 lassen sich exportieren".into());
     }
     std::fs::write(path, contents).map_err(|e| format!("Speichern fehlgeschlagen: {e}"))
+}
+
+/// Speichert ein in der Oberfläche gezeichnetes Bild.
+#[tauri::command(async)]
+pub fn write_image(path: String, data: String) -> R<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    if !Path::new(&path).extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        return Err("Bilder werden als PNG gespeichert".into());
+    }
+    let bytes = STANDARD.decode(data).map_err(|_| "Das Bild ist unvollständig")?;
+    if !bytes.starts_with(b"\x89PNG") {
+        return Err("Das Bild ist unvollständig".into());
+    }
+    std::fs::write(path, bytes).map_err(|e| format!("Speichern fehlgeschlagen: {e}"))
+}
+
+#[tauri::command(async)]
+pub fn export_backup(app: S, path: String) -> R<()> {
+    let text = serde_json::to_string(&backup::export(&app.db)?).map_err(|e| e.to_string())?;
+    write_file(path, text)
+}
+
+#[tauri::command(async)]
+pub fn import_backup(h: AppHandle, app: S, path: String) -> R<Value> {
+    let b = backup::parse(&read_file(path)?)?;
+    let mut problems = vec![];
+    for f in &b.folders {
+        // Auf einem anderen Rechner gibt es alte Pfade oft nicht, dann bindet der Nutzer den Ordner selbst ein.
+        if Path::new(&f.path).is_dir() {
+            app.db.add_folder(&f.path, &f.kind)?;
+            run_scan(&h, &app, f)?;
+        }
+    }
+    let known: Vec<String> = app.db.feeds()?.into_iter().map(|f| f.url).collect();
+    for url in b.feeds.iter().filter(|u| !known.contains(u)) {
+        if let Err(e) = feeds::subscribe(&app.db, &app.covers, url) {
+            problems.push(format!("{url}: {e}"));
+        }
+    }
+    let report = backup::import(&app.db, &b)?;
+    if b.settings.is_object() {
+        app.db.put("settings", &b.settings.to_string())?;
+        app.player.apply_options(&b.settings);
+        let _ = h.emit("settings", json!({ "from": "backup", "settings": b.settings }));
+    }
+    if let Ok(audio) = serde_json::from_value::<AudioSettings>(b.audio.clone()) {
+        app.player.set_audio_settings(audio);
+    }
+    changed(&h);
+    let _ = h.emit("history", json!({}));
+    app.analyse();
+    Ok(json!({ "report": report, "problems": problems }))
 }
 
 #[tauri::command(async)]
@@ -547,26 +652,12 @@ pub fn spotify_connect(h: AppHandle, app: S, client_id: String) -> R<()> {
     })
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ForeignNow {
-    title: String,
-    artist: String,
-    album: String,
-    position_ms: f64,
-    duration_ms: f64,
-    playing: bool,
-}
-
-/// Titel einer fremden Quelle für den Discord-Status, `null` gibt ihn an die lokale Musik zurück.
+/// Titel einer fremden Quelle für Discord, Infobereich und Handy. `null` gibt den Platz an die lokale Musik zurück.
 #[tauri::command(async)]
-pub fn foreign_status(app: S, now: Option<ForeignNow>) {
-    *app.foreign.lock().unwrap() = now.map(|n| {
-        n.playing.then(|| {
-            let start = now_ms() / 1000 - (n.position_ms / 1000.0) as i64;
-            crate::discord::Status { title: n.title, artist: n.artist, album: n.album, start: Some(start), end: Some(start + (n.duration_ms / 1000.0) as i64) }
-        })
-    });
+pub fn foreign_status(h: AppHandle, app: S, now: Option<ForeignNow>) {
+    let now = now.map(|n| ForeignNow { at: now_ms(), ..n });
+    crate::tray::title(&h, now.as_ref().map(|n| (n.title.as_str(), n.artist.as_str())));
+    *app.foreign.lock().unwrap() = now;
     app.push_discord();
     app.sync_loopback();
 }
@@ -676,4 +767,45 @@ pub async fn check_update(h: AppHandle) {
 #[tauri::command(async)]
 pub fn install_update(h: AppHandle) -> R<()> {
     crate::update::install(&h)
+}
+
+#[tauri::command]
+pub async fn quit(h: AppHandle) {
+    crate::windows::quit(&h);
+}
+
+#[tauri::command]
+pub async fn hide_window(h: AppHandle) {
+    crate::windows::hide_main(&h);
+}
+
+/// Derselbe Weg, den Infobereich, globale Tasten und Handy nehmen.
+#[tauri::command]
+pub async fn act(h: AppHandle, name: String, value: Option<f64>) -> R<()> {
+    control::act(&h, &name, value)
+}
+
+#[tauri::command(async)]
+pub fn set_shortcuts(h: AppHandle, map: HashMap<String, String>) -> HashMap<String, String> {
+    crate::shortcuts::apply(&h, &map)
+}
+
+#[tauri::command(async)]
+pub fn scrobble_connect(app: S, token: String) -> R<crate::scrobble::Status> {
+    app.scrobbler.connect(&token)
+}
+
+#[tauri::command(async)]
+pub fn scrobble_disconnect(app: S) -> R<crate::scrobble::Status> {
+    app.scrobbler.disconnect()
+}
+
+#[tauri::command(async)]
+pub fn remote_status(h: AppHandle) -> crate::remote::Status {
+    crate::remote::status(&h)
+}
+
+#[tauri::command(async)]
+pub fn set_remote(h: AppHandle, on: bool, renew: bool) -> R<crate::remote::Status> {
+    crate::remote::set(&h, on, renew)
 }

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101326">
+<link rel="icon" href="data:,">
+<title>Remixtify</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html { background: #101326; color: #faf9ff; font: 16px/1.4 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+  body { min-height: 100dvh; max-width: 480px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18px; }
+  button, input { font: inherit; color: inherit; background: none; border: 0; }
+  button { cursor: pointer; touch-action: manipulation; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #faf9ff; outline-offset: 2px; }
+  .cover { width: 100%; aspect-ratio: 1; border-radius: 22px; background: #1d2140; object-fit: cover; display: block; }
+  .meta { display: flex; align-items: center; gap: 12px; }
+  .meta div { flex: 1; min-width: 0; }
+  h1 { font-size: 1.375rem; line-height: 1.25; letter-spacing: -.02em; }
+  h1, .sub, .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: #b9b7cf; }
+  .ic { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 99px; flex: none; }
+  .ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ic[aria-pressed="true"] { color: #c6b4ff; }
+  #like[aria-pressed="true"] { color: #ff8fb0; }
+  #like[aria-pressed="true"] svg { fill: currentColor; }
+  .row { display: flex; align-items: center; justify-content: space-between; }
+  .play { width: 68px; height: 68px; background: #faf9ff; color: #17142b; }
+  .play svg, .solid svg { fill: currentColor; stroke: none; width: 28px; height: 28px; }
+  .times { display: flex; justify-content: space-between; color: #b9b7cf; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; height: 32px; accent-color: #c6b4ff; }
+  .search { width: 100%; height: 48px; padding: 0 16px; border-radius: 24px; background: #1d2140; }
+  .search::placeholder { color: #b9b7cf; }
+  h2 { font-size: 1rem; }
+  ul { list-style: none; padding: 0; }
+  li button { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; width: 100%; padding: 6px 0; text-align: left; }
+  li img, li i { width: 44px; height: 44px; border-radius: 9px; background: #1d2140; display: block; object-fit: cover; }
+  li span { min-width: 0; }
+  .t { display: block; font-weight: 600; }
+  .note { padding: 14px 16px; border-radius: 16px; background: #1d2140; }
+  [hidden] { display: none !important; }
+</style>
+<p class="note" id="note" role="status" hidden></p>
+<main id="main" style="display:contents">
+  <img class="cover" id="cover" alt="">
+  <div class="meta"><div><h1 id="title"></h1><p class="sub" id="artist"></p></div><button class="ic" id="like"><svg viewBox="0 0 24 24"><path d="M12 20.3C7 16.6 3 13.2 3 8.9 3 6.1 5.1 4 7.7 4 9.4 4 11 4.9 12 6.4 13 4.9 14.6 4 16.3 4 18.9 4 21 6.1 21 8.9c0 4.3-4 7.7-9 11.4z"/></svg></button></div>
+  <div><input type="range" id="seek" min="0" max="1000" value="0"><div class="times"><span id="now">0:00</span><span id="end">0:00</span></div></div>
+  <div class="row">
+    <button class="ic" id="shuffle"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+    <button class="ic solid" id="previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button class="ic play" id="toggle"><svg viewBox="0 0 24 24"><path id="shape" d="M7 4.5v15l13-7.5z"/></svg></button>
+    <button class="ic solid" id="next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+    <button class="ic" id="repeat"><svg viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/><path id="one" d="M11 10h1v4" hidden/></svg></button>
+  </div>
+  <div class="row"><button class="ic" id="mute"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></button><input type="range" id="volume" min="0" max="100"></div>
+  <input class="search" id="q" type="search" autocomplete="off">
+  <section id="found" hidden><ul></ul></section>
+  <section id="queue"><h2></h2><ul></ul></section>
+</main>
+<script>
+  const T = {
+    de: { empty: 'Nichts ausgewählt', off: 'Keine Verbindung. Läuft Remixtify am PC, und ist das Handy im selben WLAN?', key: 'Dieser Zugang gilt nicht mehr. Scanne den QR-Code in den Einstellungen von Remixtify neu.', q: 'In deiner Musik suchen', next: 'Als Nächstes', none: 'Kein Treffer', toggle: 'Wiedergabe oder Pause', like: 'Lieblingssong', shuffle: 'Zufallswiedergabe', previous: 'Zurück', forward: 'Weiter', repeat: 'Wiederholung', mute: 'Stummschalten', volume: 'Lautstärke', seek: 'Position im Titel' },
+    en: { empty: 'Nothing selected', off: 'No connection. Is Remixtify running on your PC, and is your phone on the same Wi-Fi?', key: 'This access is no longer valid. Scan the QR code in the Remixtify settings again.', q: 'Search your music', next: 'Up next', none: 'No results', toggle: 'Play or pause', like: 'Liked song', shuffle: 'Shuffle', previous: 'Previous', forward: 'Next', repeat: 'Repeat', mute: 'Mute', volume: 'Volume', seek: 'Position in song' },
+  }
+  const $ = (id) => document.getElementById(id)
+  const key = location.hash.slice(1)
+  let s = null, stamp = 0, holdSeek = false, holdVolume = 0, lang = '', shownCover, shownNext = '', timer
+  const w = () => T[lang] ?? T.de
+  const time = (ms) => { const n = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(n / 3600); return (h ? h + ':' + String(Math.floor(n % 3600 / 60)).padStart(2, '0') : Math.floor(n / 60)) + ':' + String(n % 60).padStart(2, '0') }
+  const art = (id, size) => !id ? '' : id.startsWith('https://') ? id : `/cover/${encodeURIComponent(id)}?s=${size}&k=${encodeURIComponent(key)}`
+  const call = (path, body) => fetch(path, { method: body ? 'POST' : 'GET', headers: { 'X-Key': key }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(6000) })
+  const note = (text) => { $('note').hidden = !text; $('note').textContent = text ?? '' }
+  function words() {
+    document.documentElement.lang = lang
+    for (const id of ['toggle', 'like', 'shuffle', 'previous', 'repeat', 'mute', 'volume', 'seek']) $(id).setAttribute('aria-label', w()[id])
+    $('next').setAttribute('aria-label', w().forward)
+    $('q').placeholder = w().q; $('q').setAttribute('aria-label', w().q)
+    $('queue').querySelector('h2').textContent = w().next
+  }
+  function rows(ul, list, run) {
+    ul.replaceChildren(...list.map((x) => {
+      const li = document.createElement('li'), b = document.createElement('button'), text = document.createElement('span'), a = document.createElement('span'), c = document.createElement('span')
+      const pic = document.createElement(x.cover ? 'img' : 'i')
+      if (x.cover) { pic.src = art(x.cover, 96); pic.alt = ''; pic.loading = 'lazy' }
+      a.className = 't'; a.textContent = x.title; c.className = 'sub'; c.style.display = 'block'; c.textContent = x.artist
+      text.append(a, c); b.append(pic, text); b.onclick = () => run(x); li.append(b)
+      return li
+    }))
+  }
+  function clock() {
+    if (!s || holdSeek) return
+    const at = Math.min(s.durationMs || 0, s.positionMs + (s.playing ? performance.now() - stamp : 0))
+    $('now').textContent = time(at); $('seek').value = s.durationMs ? at / s.durationMs * 1000 : 0
+  }
+  function paint() {
+    if ((s.lang || 'de') !== lang) { lang = s.lang || 'de'; words(); shownNext = '' }
+    document.title = s.title ? `${s.title}, ${s.artist}` : 'Remixtify'
+    $('title').textContent = s.title ?? w().empty; $('artist').textContent = s.artist ?? ''
+    if (shownCover !== s.cover) { shownCover = s.cover; $('cover').src = art(s.cover, 768) || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E' }
+    $('end').textContent = time(s.durationMs || 0)
+    $('shape').setAttribute('d', s.playing ? 'M6 4.5h4v15H6zM14 4.5h4v15h-4z' : 'M7 4.5v15l13-7.5z')
+    $('like').setAttribute('aria-pressed', s.liked); $('shuffle').setAttribute('aria-pressed', s.shuffle)
+    $('repeat').setAttribute('aria-pressed', s.repeat !== 'off'); $('one').toggleAttribute('hidden', s.repeat !== 'one')
+    $('mute').setAttribute('aria-pressed', s.muted)
+    if (performance.now() - holdVolume > 1200) $('volume').value = s.muted ? 0 : s.volume * 100
+    const next = JSON.stringify(s.next)
+    if (next !== shownNext) { shownNext = next; $('queue').hidden = !s.next.length; rows($('queue').querySelector('ul'), s.next, (x) => send('jump', x.id)) }
+    clock()
+  }
+  async function load() {
+    clearTimeout(timer)
+    try {
+      const r = await call('/state')
+      if (r.status === 401) { note(w().key); $('main').hidden = true; $('main').style.display = 'none'; return }
+      s = await r.json(); stamp = performance.now(); note(null); paint()
+    } catch { note(w().off) }
+    if (!document.hidden) timer = setTimeout(load, 1500)
+  }
+  async function send(name, value, q) {
+    try { await call('/do', { name, value, q }) } catch { note(w().off) }
+    setTimeout(load, 180)
+  }
+  for (const id of ['toggle', 'next', 'previous', 'like', 'shuffle', 'repeat', 'mute']) $(id).onclick = () => send(id)
+  $('seek').oninput = () => { holdSeek = true; $('now').textContent = time($('seek').value / 1000 * (s?.durationMs || 0)) }
+  $('seek').onchange = () => { holdSeek = false; if (s) { s.positionMs = $('seek').value / 1000 * s.durationMs; stamp = performance.now(); send('seek', s.positionMs) } }
+  let wait
+  $('volume').oninput = () => { holdVolume = performance.now(); clearTimeout(wait); wait = setTimeout(() => send('volume', $('volume').value / 100), 90) }
+  let typing
+  $('q').oninput = () => { clearTimeout(typing); typing = setTimeout(async () => {
+    const q = $('q').value.trim(); $('found').hidden = !q
+    if (!q) return
+    try {
+      const list = await (await call('/search?q=' + encodeURIComponent(q))).json()
+      if (q !== $('q').value.trim()) return
+      if (list.length) rows($('found').querySelector('ul'), list, (x) => send('play-track', x.id, q))
+      else { const p = document.createElement('li'); p.className = 'sub'; p.textContent = w().none; $('found').querySelector('ul').replaceChildren(p) }
+    } catch { note(w().off) }
+  }, 250) }
+  document.addEventListener('visibilitychange', () => !document.hidden && load())
+  setInterval(clock, 500)
+  lang = navigator.language.startsWith('de') ? 'de' : 'en'; words(); load()
+</script>
+</html>

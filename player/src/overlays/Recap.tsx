@@ -1,19 +1,23 @@
-import { X } from 'lucide-react'
+import { save } from '@tauri-apps/plugin-dialog'
+import { ImageDown, X } from 'lucide-react'
 import { Dialog as D } from 'radix-ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Cover } from '@/components/Cover'
 import { Mark } from '@/components/glyphs'
-import { IconButton, Segment } from '@/components/ui'
+import { IconButton, Menu, Segment } from '@/components/ui'
+import { api, message } from '@/lib/api'
 import { count, date, number } from '@/lib/format'
 import { SceneRenderer } from '@/lib/gl'
 import { t } from '@/lib/i18n'
 import { isReduced } from '@/lib/motion'
 import { buildRecap, type Recap as Data } from '@/lib/recap'
+import { drawRecap, toBlob } from '@/lib/share'
 import { ticker } from '@/lib/ticker'
 import { lookById } from '@/looks'
 import { since, usePlays } from '@/state/plays'
 import { player } from '@/state/session'
 import { useSettings } from '@/state/settings'
+import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
 
 const PAGES = 5
@@ -107,12 +111,32 @@ function Pages() {
           )}
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2.5">
-          {data && page === PAGES - 1 && <><button type="button" className="btn btn-primary press" onClick={() => { player.play({ kind: 'recap', id: span, title: t('Rückblick') }, data.tracks.map((x) => x.track), 0); close() }}>{t('Diese Titel spielen')}</button><button type="button" className="btn press" onClick={() => turn(0)}>{t('Noch einmal')}</button></>}
+          {data && page === PAGES - 1 && <><button type="button" className="btn btn-primary press" onClick={() => { player.play({ kind: 'recap', id: span, title: t('Rückblick') }, data.tracks.map((x) => x.track), 0); close() }}>{t('Diese Titel spielen')}</button><Share data={data} span={span} /><button type="button" className="btn press" onClick={() => turn(0)}>{t('Noch einmal')}</button></>}
           <Segment label={t('Zeitraum')} value={span} onChange={(v) => { setSpan(v); turn(0) }} options={[{ value: 'year', label: String(new Date().getFullYear()) }, { value: 'month', label: t('30 Tage') }]} />
         </div>
       </div>
     </div>
   )
+}
+
+/** Der Rückblick als Bild, für Chats und Storys. Es entsteht auf dem Gerät und geht nur dorthin, wo der Nutzer es ablegt. */
+function Share({ data, span }: { data: Data; span: 'year' | 'month' }) {
+  const name = useSettings((s) => s.name)
+  const title = span === 'year' ? String(new Date(data.to).getFullYear()) : t('30 Tage')
+  const oops = (e: unknown) => void toast({ text: message(e), tone: 'error' })
+  const store = async () => {
+    const path = await save({ defaultPath: `${t('Rückblick')} ${title}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] })
+    if (!path) return
+    const c = await drawRecap(data, title, name)
+    await api.writeImage(path, c.toDataURL('image/png').split(',')[1]!)
+    toast({ text: t('Bild gespeichert') })
+  }
+  const copy = async () => {
+    // Das Bild entsteht erst, die Zwischenablage braucht die Zusage aber schon im Klick.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': drawRecap(data, title, name).then(toBlob) })])
+    toast({ text: t('Bild kopiert') })
+  }
+  return <Menu side="top" align="center" trigger={<button type="button" className="btn press"><ImageDown size={17} aria-hidden /> {t('Als Bild teilen')}</button>} items={[{ label: t('Bild kopieren'), run: () => void copy().catch(oops) }, { label: t('Bild speichern'), run: () => void store().catch(oops) }]} />
 }
 
 function ArtistRows({ data, size }: { data: Data; size: string }) {

@@ -122,7 +122,7 @@ export function Select<T extends string>({ value, options, onChange, label, clas
   )
 }
 
-export interface MenuEntry { label: string; icon?: ReactNode; run?: () => void; disabled?: boolean; danger?: boolean; checked?: boolean; sub?: MenuEntry[]; hint?: string }
+export interface MenuEntry { label: string; icon?: ReactNode; run?: () => void; disabled?: boolean; danger?: boolean; checked?: boolean; sub?: MenuItems; hint?: string }
 export type MenuItems = (MenuEntry | 'line' | { heading: string })[]
 
 type Parts = Pick<typeof M, 'Item' | 'Sub' | 'SubTrigger' | 'SubContent' | 'Separator' | 'Label' | 'Portal'>
@@ -171,12 +171,12 @@ export function Menu({ trigger, items, align = 'end', side, open, onOpenChange }
   )
 }
 
-export function Dialog({ open, onClose, title, text, children }: { open: boolean; onClose: () => void; title: string; text?: string; children: ReactNode }) {
+export function Dialog({ open, onClose, title, text, wide, children }: { open: boolean; onClose: () => void; title: string; text?: string; wide?: boolean; children: ReactNode }) {
   return (
     <D.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
         <D.Overlay className="scrim" />
-        <D.Content className="dialog" aria-describedby={text ? undefined : undefined}>
+        <D.Content className="dialog" data-wide={wide} aria-describedby={text ? undefined : undefined}>
           <D.Title className="h2 mb-1">{title}</D.Title>
           <D.Description className={text ? 'mb-4 text-soft' : 'sr'}>{text ?? title}</D.Description>
           {children}

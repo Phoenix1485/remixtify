@@ -11,6 +11,13 @@
 - Spotify verlangt sein Logo neben Inhalten. Die App nennt die Herkunft bisher nur als Text.
 - Discord: Der Status braucht eine eigene Anwendungs-ID und ein laufendes Discord. Geprüft sind nur Eingabe und Fehlerfall.
 
+- DJ-Mix, Endlos-Wiedergabe, intelligente Playlists und die Meldung an ListenBrainz gelten nur für lokale Musik.
+- Lokale Titel und Spotify stehen in einer Bibliothek, spielen aber nie in einer gemeinsamen Warteschlange. Lieblingssongs haben deshalb einen Umschalter.
+
+**Fernbedienung**
+- Sie arbeitet ohne Verschlüsselung (http) und ist nur für das eigene Netz gedacht. In fremden Netzen gehört sie ausgeschaltet.
+- Der QR-Code nennt die Adresse des PCs im Netz. Ändert der Router sie, muss der Code neu gescannt werden.
+
 **Plattformen**
 - Gebaut und getestet ist nur Windows 11. Der Code hat Zweige für macOS (Overlay-Titelleiste) und Linux, beide sind ungebaut.
 - Der Installer hat kein Windows-Zertifikat, SmartScreen warnt beim ersten Start. Updates sind mit einem eigenen Schlüssel signiert, die App prüft das vor der Installation.
@@ -26,6 +33,7 @@
 
 **Inhalte**
 - Songtexte kommen aus LRC-Dateien, Tags, eigener Eingabe oder der freien Datenbank LRCLIB. Neue und seltene Titel fehlen dort oft, bei Hardstyle etwa ein großer Teil. Eigenen Text macht man mit der Leertaste zeitgenau. Fehlt ein Remix, erscheint der Text der Originalfassung ohne Zeitmarken.
+- Tags schreibt die App in eine Kopie und tauscht die Datei danach aus. Schreibgeschützte Dateien lässt sie unverändert.
 - Podcast-Folgen werden vor dem Abspielen vollständig geladen.
 - „Musikvideo“ zeigt ein eigenes, berechnetes Motiv. Videodateien spielt die App nicht ab.
 

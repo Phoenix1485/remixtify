@@ -373,6 +373,10 @@ impl Client {
                 }
                 self.call("POST", &format!("/playlists/{id}/items"), Some(json!({ "uris": arg["uris"] })))
             }
+            "create" => {
+                let body = json!({ "name": text("name"), "description": text("description"), "public": false });
+                self.call("POST", "/me/playlists", Some(body))
+            }
             "transfer" => self.call("PUT", "/me/player", Some(json!({ "device_ids": [text("device")], "play": on("play") }))),
             _ => Err(ApiError::Status(400, "Unbekannter Befehl".into())),
         }

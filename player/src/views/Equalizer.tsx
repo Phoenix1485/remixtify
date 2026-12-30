@@ -9,7 +9,7 @@ import { levels, useLevels } from '@/lib/levels'
 import { clamp, isReduced } from '@/lib/motion'
 import { ticker } from '@/lib/ticker'
 import type { AudioSettings, Band, Effect } from '@/lib/types'
-import { useSession } from '@/state/session'
+import { audioBusy, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { toast } from '@/state/toast'
 
@@ -22,6 +22,7 @@ let pending: AudioSettings | null = null
 function push(a: AudioSettings) {
   const idle = pending === null
   pending = a
+  audioBusy.current = true
   if (!idle) return
   queue = queue.then(async () => {
     while (pending) {
@@ -29,6 +30,7 @@ function push(a: AudioSettings) {
       await api.setAudio(next).catch((e) => toast({ text: message(e), tone: 'error' }))
       if (pending === next) pending = null
     }
+    audioBusy.current = false
   })
 }
 

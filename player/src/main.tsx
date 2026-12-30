@@ -22,6 +22,6 @@ async function show() {
 }
 
 // Zugriff für die End-to-End-Tests, die die echte App über das DevTools-Protokoll steuern.
-Object.assign(window, { __remixtify: { flight, ticker, clock, player, useUi, useSettings, useSession, useLibrary, useSpotify, sdk: { start, unload }, levels, api } })
+Object.assign(window, { __remixtify: { flight, ticker, clock, player, useUi, useSettings, useSession, useLibrary, useSpotify, sdk: { start, unload }, levels, api, share: () => import('@/lib/share') } })
 
 void show()

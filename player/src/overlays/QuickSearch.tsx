@@ -16,11 +16,14 @@ import { player, useCurrentTrack } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { picture, spotify } from '@/state/spotify'
 import { useUi, type View } from '@/state/ui'
+import { openSetting, SETTINGS } from '@/views/settings-index'
 
 interface Hit { key: string; title: string; sub: string; badge?: string; cover?: string | null; round?: boolean; icon?: LucideIcon; keys?: string; detail?: string; run: () => void; play?: () => void; queue?: Track[] }
 interface Group { title: string; hits: Hit[] }
 
-const VIEWS: [View, string, LucideIcon][] = [['liked', 'Lieblingssongs', Heart], ['history', 'Verlauf', Clock], ['local', 'Lokale Dateien', Folder], ['themes', 'Designs', PaletteIcon], ['settings', 'Einstellungen', Settings2], ['podcasts', 'Podcasts', Podcast], ['books', 'Hörbücher', BookOpen], ['library', 'Bibliothek', LibraryBig]]
+const VIEWS: [View, string, LucideIcon][] = [['liked', 'Lieblingssongs', Heart], ['history', 'Verlauf', Clock], ['local', 'Lokale Dateien', Folder], ['settings', 'Einstellungen', Settings2], ['podcasts', 'Podcasts', Podcast], ['books', 'Hörbücher', BookOpen], ['library', 'Bibliothek', LibraryBig]]
+
+const ICONS: Record<string, LucideIcon> = { darstellung: PaletteIcon }
 
 function useActions(): Hit[] {
   const { dj, playerDock, miniOnTop, miniSquare } = useSettings()
@@ -100,6 +103,7 @@ function useGroups(q: string): Group[] {
       { title: t('Playlists'), hits: playlists },
       { title: t('Gesprochenes'), hits: spoken },
       { title: t('Aktionen'), hits: [...rank(actions, q, (x) => [x.title], 3), ...rank(VIEWS, q, (v) => [t(v[1])], 2).map(page)] },
+      { title: t('Einstellungen'), hits: rank(SETTINGS, q, (x) => [t(x.title)], 3).map((x): Hit => ({ key: `e${x.section}${x.title}`, title: t(x.title), sub: t(x.name), icon: ICONS[x.section] ?? Settings2, run: () => openSetting(x) })) },
       { title: t('Mehr'), hits: [{ key: 'all', title: t('Alle Ergebnisse für „{x}“', { x: q.trim() }), sub: t('Suche öffnen'), icon: Search, run: () => go('search', undefined, { q: q.trim() }) }] },
     ]
   }, [lib, q, recents, sp.tracks, sp.artists, sp.albums, sp.playlists, badge, entries, list, actions])

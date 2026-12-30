@@ -1,4 +1,4 @@
-import { FolderPlus, Grid2x2, List, ListPlus, MoreHorizontal, Pencil, Search, Share2, Shuffle, X } from 'lucide-react'
+import { Blend, FolderPlus, Grid2x2, List, ListFilter, ListPlus, MoreHorizontal, Pencil, Search, Share2, Shuffle, X } from 'lucide-react'
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { Collage, Cover, LikedCover } from '@/components/Cover'
 import { useColumns, VirtualRows } from '@/components/VirtualRows'
@@ -11,14 +11,16 @@ import { t } from '@/lib/i18n'
 import type { Track } from '@/lib/types'
 import { pickFolder, saveText } from '@/shell/import'
 import { PageScroll } from '@/shell/page-scroll'
-import { createItems, sortEntries, useLibraryEntries } from '@/shell/Sidebar'
-import { albumMenu, isPinned, pinEntry, playAlbum, playlistEntries, playLiked, playPlaylist, removeFromPlaylist, useDialog, visited } from '@/state/actions'
+import { createItems, FromSpotify, sortEntries, useAllEntries, useGrouped } from '@/shell/Sidebar'
+import { albumMenu, isPinned, pinEntry, playAlbum, playDjMix, playlistEntries, playLiked, playPlaylist, removeFromPlaylist, useDialog, visited } from '@/state/actions'
 import { playlistTracks, primaryArtist, score, similar, useLibrary } from '@/state/library'
 import { openMenu } from '@/state/menu'
 import { player } from '@/state/session'
 import { useSettings } from '@/state/settings'
+import { useSpotify } from '@/state/spotify'
 import { toast } from '@/state/toast'
 import { useRouteState, useUi } from '@/state/ui'
+import { LikedPage } from './Spotify'
 import { Card, CompactHead, Empty, Head, More, PlayAll, Section, useRunning } from './bits'
 
 const total = (tracks: Track[]) => tracks.reduce((n, x) => n + x.durationMs, 0)
@@ -37,8 +39,14 @@ function ListSearch({ value, onChange }: { value: string; onChange: (v: string) 
 
 const ShuffleButton = ({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) => <button type="button" className="btn press" disabled={disabled} onClick={onClick}><Shuffle size={16} aria-hidden /> {t('Zufällig')}</button>
 
+const MixButton = ({ title, id, tracks }: { title: string; id: string; tracks: Track[] }) => <button type="button" className="btn press" title={t('Ordnet nach Tempo und Tonart und blendet passend über')} disabled={tracks.filter((x) => !x.missing).length < 3} onClick={() => playDjMix(title, id, tracks)}><Blend size={16} aria-hidden /> {t('DJ-Mix')}</button>
+
 export function Library() {
-  const entries = useLibraryEntries()
+  const entries = useAllEntries()
+  const grouped = useGrouped()
+  const connected = useSpotify((s) => s.connected)
+  const from = useSettings((s) => s.libraryFrom)
+  const own = useLibrary((s) => s.tracks.length > 0)
   const pins = useLibrary((s) => s.pins)
   const { libraryView: view, librarySort: sort, set } = useSettings()
   const [filter, setFilter] = useRouteState<string | null>('filter', null)
@@ -51,12 +59,13 @@ export function Library() {
   const [folder, setFolder] = useRouteState<string | null>('folder', null)
   const list = useMemo(() => {
     const inFolder = folder ? new Set(playlists.filter((p) => p.folder === folder).map((p) => String(p.id))) : null
-    return sortEntries(entries.filter((e) => (!filter || e.kind === filter) && (!inFolder || (e.kind === 'playlist' && inFolder.has(e.id))) && (!q || score(q, e.title, e.sub))), sort, pins)
-  }, [entries, filter, q, sort, pins, folder, playlists])
+    return sortEntries(entries.filter((e) => (!filter || e.kind === filter) && (!inFolder || (e.kind === 'playlist' && inFolder.has(e.id))) && (!q || score(q, e.title, e.sub))), sort, pins, grouped)
+  }, [entries, filter, q, sort, pins, folder, playlists, grouped])
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 pt-3 pb-5">
         <h1 className="h1 mr-auto">{t('Bibliothek')}</h1>
+        {connected && (own || from !== 'all') && <Segment label={t('Quelle der Bibliothek')} value={from} onChange={(libraryFrom) => set({ libraryFrom })} options={[{ value: 'all', label: t('Alle') }, { value: 'local', label: t('Lokal') }, { value: 'spotify', label: 'Spotify' }]} />}
         <Menu trigger={<button type="button" className="btn btn-small press"><FolderPlus size={16} aria-hidden /> {t('Hinzufügen')}</button>} items={createItems()} />
       </div>
       <div className="mb-5 flex flex-wrap items-center gap-3">
@@ -80,7 +89,7 @@ export function Library() {
             keyOf={(r) => `${grid.cols}:${r}`}
             render={(r) => (
               <div className="grid gap-[18px]" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, ['--w' as string]: `${grid.width}px` }}>
-                {list.slice(r * grid.cols, (r + 1) * grid.cols).map((e) => <Card key={`${e.kind}:${e.id}`} title={e.title} sub={e.sub} art={<span className="block aspect-square [&_.cover]:!h-full">{e.art}</span>} onOpen={() => go(e.view, e.kind === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />)}
+                {list.slice(r * grid.cols, (r + 1) * grid.cols).map((e) => <Card key={`${e.kind}:${e.id}`} title={e.title} sub={e.sub} badge={grouped && e.foreign ? 'Spotify' : undefined} art={<span className="block aspect-square [&_.cover]:!h-full">{e.art}</span>} onOpen={() => go(e.view, e.view === 'liked' ? undefined : e.id)} onPlay={e.play} onMenu={e.menu ? (ev) => openMenu(ev, e.menu!()) : undefined} />)}
               </div>
             )}
           />
@@ -94,10 +103,10 @@ export function Library() {
           render={(i) => {
             const e = list[i]!
             return (
-              <button type="button" className="lib-row !mx-0 !h-[60px] !w-full !grid-cols-[48px_minmax(0,1fr)_auto]" onClick={() => go(e.view, e.kind === 'liked' ? undefined : e.id)} onDoubleClick={e.play} onContextMenu={(ev) => e.menu && openMenu(ev, e.menu())}>
+              <button type="button" className="lib-row !mx-0 !h-[60px] !w-full !grid-cols-[48px_minmax(0,1fr)_auto]" onClick={() => go(e.view, e.view === 'liked' ? undefined : e.id)} onDoubleClick={e.play} onContextMenu={(ev) => e.menu && openMenu(ev, e.menu())}>
                 <span className="h-12 w-12">{e.art}</span>
-                <span className="min-w-0"><span className="clip block font-semibold">{e.title}</span><span className="sub clip block">{e.sub}</span></span>
-                <span className="sub">{isPinned(pins, e) ? t('Angeheftet') : Number.isFinite(e.at) ? date(e.at) : ''}</span>
+                <span className="min-w-0"><span className="clip block font-semibold">{e.title}</span><span className="sub flex min-w-0 items-center gap-1">{grouped && e.foreign && <FromSpotify />}<span className="clip">{e.sub}</span></span></span>
+                <span className="sub">{isPinned(pins, e) ? t('Angeheftet') : Number.isFinite(e.at) && e.at > 0 ? date(e.at) : ''}</span>
               </button>
             )
           }}
@@ -108,7 +117,25 @@ export function Library() {
   )
 }
 
+/** Beide Quellen auf einer Seite. Es spielt immer eine am Stück, deshalb steht dazwischen ein Umschalter statt einer gemischten Liste. */
 export function Liked() {
+  const connected = useSpotify((s) => s.connected)
+  const remote = useSpotify((s) => s.likedTotal)
+  const local = useLibrary((s) => s.liked.length)
+  const from = useSettings((s) => s.libraryFrom)
+  const [side, setSide] = useRouteState<'local' | 'spotify'>('side', from === 'all' ? (remote > local ? 'spotify' : 'local') : from)
+  const own = useLibrary((s) => s.tracks.length > 0)
+  if (!connected) return <LocalLiked />
+  if (!own) return <LikedPage />
+  return (
+    <>
+      <div className="pt-3"><Segment label={t('Quelle')} value={side} onChange={setSide} options={[{ value: 'local', label: t('Lokal') }, { value: 'spotify', label: 'Spotify' }]} /></div>
+      <Swap id={side} order={side === 'local' ? 0 : 1}>{side === 'local' ? <LocalLiked /> : <LikedPage />}</Swap>
+    </>
+  )
+}
+
+function LocalLiked() {
   const liked = useLibrary((s) => s.liked)
   const [genre, setGenre] = useRouteState('genre', 'all')
   const [span, setSpan] = useRouteState<'all' | 'week' | 'month' | 'year'>('span', 'all')
@@ -127,6 +154,7 @@ export function Liked() {
           <>
             <PlayAll kind="liked" id="liked" onPlay={() => play()} />
             <ShuffleButton onClick={() => play(undefined, true)} />
+            <MixButton title={t('Lieblingssongs')} id="liked" tracks={list} />
             <span className="ml-auto flex flex-wrap gap-2.5">
               <Select className="!w-[170px]" label={t('Genre')} value={genre} onChange={setGenre} options={[{ value: 'all', label: t('Alle Genres') }, ...genres.map((g) => ({ value: g, label: g }))]} />
               <Select className="!w-[170px]" label={t('Zeitraum')} value={span} onChange={setSpan} options={[{ value: 'all', label: t('Jeder Zeitraum') }, { value: 'week', label: t('Letzte Woche') }, { value: 'month', label: t('Letzter Monat') }, { value: 'year', label: t('Letztes Jahr') }]} />
@@ -167,9 +195,11 @@ export function PlaylistView({ id }: { id: string }) {
   return (
     <>
       <CompactHead art={<Collage ids={covers} name={p.name} className="h-9 w-9" />} title={p.name} playing={playing} onPlay={() => (playing ? player.toggle() : playPlaylist(p))} />
-      <Head art={<Collage ids={covers} name={p.name} size={384} />} kind={p.folder ? `${t('Playlist')} · ${p.folder}` : t('Playlist')} title={p.name} text={p.description || undefined} meta={<span>{count(tracks.length, 'Titel', 'Titel')}{tracks.length > 0 && `, ${longDuration(total(tracks))}`}</span>}>
+      <Head art={<Collage ids={covers} name={p.name} size={384} />} kind={[p.rules ? t('Intelligente Playlist') : t('Playlist'), p.folder].filter(Boolean).join(' · ')} title={p.name} text={p.description || undefined} meta={<span>{count(tracks.length, 'Titel', 'Titel')}{tracks.length > 0 && `, ${longDuration(total(tracks))}`}</span>}>
         <PlayAll kind="playlist" id={id} disabled={!tracks.length} onPlay={() => playPlaylist(p)} />
         <ShuffleButton disabled={!tracks.length} onClick={() => playPlaylist(p, undefined, true)} />
+        <MixButton title={p.name} id={id} tracks={tracks} />
+        {!!p.rules && <IconButton label={t('Regeln ändern')} onClick={() => useDialog.getState().open({ kind: 'smart', playlist: p })}><ListFilter size={17} /></IconButton>}
         <IconButton label={t('Bearbeiten')} onClick={() => useDialog.getState().open({ kind: 'playlist', playlist: p, tracks: [] })}><Pencil size={17} /></IconButton>
         <IconButton label={t('Als Datei teilen')} disabled={!tracks.some((x) => x.source === 'local')} onClick={() => void share()}><Share2 size={17} /></IconButton>
         <Menu align="start" trigger={<button type="button" className="icon-btn press" aria-label={t('Mehr')}><MoreHorizontal size={20} aria-hidden /></button>} items={playlistEntries(p)} />
@@ -181,8 +211,8 @@ export function PlaylistView({ id }: { id: string }) {
           rows={rows}
           showAdded
           onPlay={(i) => playPlaylist(p, all.findIndex((r) => r.item.id === rows[i]!.key))}
-          onRemove={(r) => void removeFromPlaylist(p, r.map((x) => Number(x.key)))}
-          onReorder={q ? undefined : (from, to) => {
+          onRemove={p.rules ? undefined : (r) => void removeFromPlaylist(p, r.map((x) => Number(x.key)))}
+          onReorder={q || p.rules ? undefined : (from, to) => {
             const items = [...p.items]
             const [m] = items.splice(from, 1)
             items.splice(to, 0, m!)
@@ -192,7 +222,8 @@ export function PlaylistView({ id }: { id: string }) {
         />
       )}
       {!rows.length && tracks.length > 0 && <Empty title={t('Nichts gefunden')} text={t('In dieser Playlist kommt „{x}“ nicht vor.', { x: q })} />}
-      {!q && suggested.length > 0 && (
+      {!!p.rules && !tracks.length && <Empty title={t('Gerade passt kein Titel')} text={t('Sobald ein Titel die Regeln erfüllt, erscheint er hier von selbst.')}><button type="button" className="btn press" onClick={() => useDialog.getState().open({ kind: 'smart', playlist: p })}>{t('Regeln ändern')}</button></Empty>}
+      {!q && !p.rules && suggested.length > 0 && (
         <Section title={tracks.length ? t('Passt dazu') : t('Womit fängst du an?')}>
           <p className="sub mb-3">{tracks.length ? t('Aus deiner Bibliothek, verglichen nach Genre, Tempo und Tonart.') : t('Vorschläge aus deiner Bibliothek.')}</p>
           {suggested.map((x) => (

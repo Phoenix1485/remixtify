@@ -26,15 +26,19 @@ export function targetOf(items: Item[], from: number, to: number): { manual: boo
   if (moved?.type !== 'row') return null
   const rest = items.filter((_, i) => i !== from)
   const before = rest.slice(0, to)
-  const split = rest.findIndex((x) => x.type === 'head' && x.id === 'upcoming')
+  const split = rest.findIndex((x) => x.type === 'head' && x.id !== 'manual')
   const manual = split >= 0 ? to <= split : moved.section === 'manual'
   return { manual, index: before.filter((x) => x.type === 'row' && x.section === (manual ? 'manual' : 'upcoming')).length }
 }
 
-export function buildItems(manual: Entry[], upcoming: Entry[], next: string, after: string): Item[] {
+export function buildItems(manual: Entry[], upcoming: Entry[], next: string, after: string, similar = ''): Item[] {
+  // Vorschläge stehen hinter der eigenen Auswahl. Wer sie umsortiert, mischt beides, dann gilt die erste Stelle.
+  const cut = upcoming.findIndex((e) => e.auto)
+  const [chosen, more] = cut < 0 ? [upcoming, []] : [upcoming.slice(0, cut), upcoming.slice(cut)]
   return [
     ...(manual.length ? [{ type: 'head', id: 'manual', text: next, clear: true } as const, ...manual.map((entry, index) => ({ type: 'row', entry, section: 'manual', index }) as const)] : []),
-    ...(upcoming.length ? [{ type: 'head', id: 'upcoming', text: after } as const, ...upcoming.map((entry, index) => ({ type: 'row', entry, section: 'upcoming', index }) as const)] : []),
+    ...(chosen.length ? [{ type: 'head', id: 'upcoming', text: after } as const, ...chosen.map((entry, index) => ({ type: 'row', entry, section: 'upcoming', index }) as const)] : []),
+    ...(more.length ? [{ type: 'head', id: 'similar', text: similar } as const, ...more.map((entry, i) => ({ type: 'row', entry, section: 'upcoming', index: chosen.length + i }) as const)] : []),
   ]
 }
 
@@ -72,7 +76,7 @@ export function QueueList() {
   const box = useRef<HTMLDivElement>(null)
   const [focus, setFocus] = useState<number | null>(null)
   const items = useMemo(
-    () => buildItems(queue.manual, queue.upcoming, t('Als Nächstes'), queue.context ? t('Danach aus „{x}“', { x: queue.context.title }) : t('Danach')),
+    () => buildItems(queue.manual, queue.upcoming, t('Als Nächstes'), queue.context ? t('Danach aus „{x}“', { x: queue.context.title }) : t('Danach'), t('Danach ähnliche Titel')),
     [queue],
   )
   const move = useCallback(

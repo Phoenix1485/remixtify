@@ -7,8 +7,6 @@ import Search from '@/views/Search'
 import Settings from '@/views/Settings'
 import Profile from '@/views/Profile'
 import SpotifyView from '@/views/Spotify'
-import { Appearance } from '@/views/Appearance'
-import { t } from '@/lib/i18n'
 import { ms, time } from '@/lib/motion'
 import { scrollMemory, useUi, type Route } from '@/state/ui'
 import { PageScroll } from './page-scroll'
@@ -22,7 +20,6 @@ function render(r: Route): ReactNode {
     case 'liked': return <Liked />
     case 'history': return <History />
     case 'local': return <Local />
-    case 'themes': return <div className="mx-auto max-w-[860px] pb-6"><h1 className="h1 pt-3 pb-5">{t('Designs')}</h1><Appearance /></div>
     case 'playlist': return <PlaylistView id={id} />
     case 'album': return <AlbumView id={id} />
     case 'artist': return <ArtistView id={id} />

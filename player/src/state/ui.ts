@@ -4,7 +4,7 @@ import { curve, time } from '@/lib/motion'
 import { useSettings } from './settings'
 
 export type View =
-  | 'home' | 'search' | 'library' | 'liked' | 'history' | 'local' | 'themes' | 'playlist' | 'album' | 'artist' | 'track' | 'radio'
+  | 'home' | 'search' | 'library' | 'liked' | 'history' | 'local' | 'playlist' | 'album' | 'artist' | 'track' | 'radio'
   | 'podcasts' | 'feed' | 'episode' | 'books' | 'book' | 'profile' | 'settings' | 'spotify'
 
 export interface Route { view: View; id?: string; key: number; state: Record<string, unknown> }

@@ -1,15 +1,16 @@
 import { AudioLines, Cable, Captions, Gauge, HardDrive, Info, Keyboard, Palette, Play, Search, Settings2 } from 'lucide-react'
+import { save } from '@tauri-apps/plugin-dialog'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Marker, Segment, Select, Slider, Swap, Switch } from '@/components/ui'
 import { api, message } from '@/lib/api'
-import { bytes, number } from '@/lib/format'
+import { bytes, count, number } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { ticker } from '@/lib/ticker'
 import type { LyricLine, Usage } from '@/lib/types'
-import { pickFolder } from '@/shell/import'
+import { pickFile, pickFolder } from '@/shell/import'
 import { useDialog } from '@/state/actions'
 import { useApp } from '@/state/app'
-import { score, useLibrary } from '@/state/library'
+import { rank, score, useLibrary } from '@/state/library'
 import { player, useSession } from '@/state/session'
 import { INKS, MOVES, REVEALS, useSettings, type LyricFx, type Settings as S } from '@/state/settings'
 import { toast } from '@/state/toast'
@@ -17,10 +18,12 @@ import { useRoute, useUi } from '@/state/ui'
 import { WordLine } from '@/stage/WordLine'
 import { Appearance } from './Appearance'
 import { Equalizer, setAudio } from './Equalizer'
+import { GlobalKeys, ListenBrainz, Phone } from './Connect'
 import { ConfirmButton } from './Profile'
+import { openSetting, SETTINGS } from './settings-index'
 
 export function Setting({ title, text, children, stack }: { title: string; text?: string; children: ReactNode; stack?: boolean }) {
-  return <div className="setting" data-stack={stack}><span><span className="block font-semibold">{title}</span>{text && <span className="sub block max-w-[52ch]">{text}</span>}</span>{children}</div>
+  return <div className="setting" data-stack={stack} data-setting={title}><span><span className="block font-semibold">{title}</span>{text && <span className="sub block max-w-[52ch]">{text}</span>}</span>{children}</div>
 }
 
 export function Range({ title, text, value, min, max, step, show, onChange }: { title: string; text?: string; value: number; min: number; max: number; step: number; show: (v: number) => string; onChange: (v: number) => void }) {
@@ -28,18 +31,18 @@ export function Range({ title, text, value, min, max, step, show, onChange }: { 
 }
 
 const I = { size: 18, strokeWidth: 1.8, 'aria-hidden': true } as const
-const fail = (e: unknown) => void toast({ text: message(e), tone: 'error' })
+const fail = (e: unknown) => void toast({ text: t(message(e)), tone: 'error' })
 const pct = (v: number) => `${Math.round(v * 100)} %`
 
 const SECTIONS: { id: string; name: string; icon: ReactNode; words: string; keys: readonly (keyof S)[] }[] = [
-  { id: 'allgemein', name: 'Allgemein', icon: <Settings2 {...I} />, words: 'Sprache Name Bedienungshilfen Kontrast Bewegung Transparenz', keys: ['language', 'reducedMotion', 'highContrast', 'reduceTransparency'] },
+  { id: 'allgemein', name: 'Allgemein', icon: <Settings2 {...I} />, words: 'Sprache Name Bedienungshilfen Kontrast Bewegung Transparenz Infobereich Hintergrund', keys: ['language', 'reducedMotion', 'highContrast', 'reduceTransparency'] },
   { id: 'wiedergabe', name: 'Wiedergabe', icon: <Play {...I} />, words: 'Crossfade Überblenden Beatmatching Lautstärke normalisieren Mono Tempo', keys: [] },
   { id: 'klang', name: 'Klang', icon: <AudioLines {...I} />, words: 'Equalizer Limiter Effekt Hall Bass Vorverstärker Spektrum', keys: ['bandMode', 'eqPreset'] },
   { id: 'texte', name: 'Texte', icon: <Captions {...I} />, words: 'Lyrics Songtext Karaoke Animation Schriftgröße Übersetzung', keys: ['lyricsFx', 'cinemaFx', 'lyricsSize', 'lyricsIntensity', 'lyricsTranslation'] },
   { id: 'darstellung', name: 'Darstellung', icon: <Palette {...I} />, words: 'Design Theme Farbe Akzent Blur Schrift Glas Classic OLED Player Kino', keys: [] },
   { id: 'leistung', name: 'Leistung', icon: <Gauge {...I} />, words: 'Performance Gaming FPS Bildrate Speicher CPU', keys: ['performance', 'fps'] },
-  { id: 'speicher', name: 'Speicher', icon: <HardDrive {...I} />, words: 'Cache Offline Folgen Cover Ordner', keys: [] },
-  { id: 'verbindungen', name: 'Verbindungen', icon: <Cable {...I} />, words: 'Spotify Discord Demo', keys: [] },
+  { id: 'speicher', name: 'Speicher', icon: <HardDrive {...I} />, words: 'Cache Offline Folgen Cover Ordner Backup Umzug', keys: [] },
+  { id: 'verbindungen', name: 'Verbindungen', icon: <Cable {...I} />, words: 'Spotify Discord Demo ListenBrainz Handy Fernbedienung QR', keys: [] },
   { id: 'tastatur', name: 'Tastatur', icon: <Keyboard {...I} />, words: 'Kürzel Tasten', keys: [] },
   { id: 'info', name: 'Info', icon: <Info {...I} />, words: 'Version Quellen Funktionen Update Aktualisierung', keys: [] },
 ]
@@ -49,6 +52,7 @@ export default function Settings() {
   const { set, reset } = useSettings()
   const [q, setQ] = useState('')
   const current = SECTIONS.find((s) => s.id === route.id) ?? SECTIONS[0]!
+  const hits = q.trim() ? rank(SETTINGS, q, (x) => [t(x.title)], 8) : []
   const list = SECTIONS.filter((s) => !q || score(q, t(s.name), s.words))
   const { go } = useUi.getState()
   const Body = BODIES[current.id]!
@@ -56,9 +60,10 @@ export default function Settings() {
     <div className="settings pt-3">
       <nav className="settings-nav" aria-label={t('Einstellungsbereiche')}>
         <h1 className="h1 mb-4 max-[1099px]:hidden">{t('Einstellungen')}</h1>
-        <label className="searchbar mb-3 !h-9 !px-3"><Search size={14} aria-hidden /><span className="sr">{t('Einstellungen durchsuchen')}</span><input value={q} placeholder={t('Durchsuchen')} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && list[0] && go('settings', list[0].id)} /></label>
+        <label className="searchbar mb-3 !h-9 !px-3"><Search size={14} aria-hidden /><span className="sr">{t('Einstellungen durchsuchen')}</span><input value={q} placeholder={t('Durchsuchen')} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key !== 'Enter') return; if (hits[0]) openSetting(hits[0]); else if (list[0]) go('settings', list[0].id) }} /></label>
         {list.map((s) => <button key={s.id} type="button" aria-label={t(s.name)} aria-current={s.id === current.id} title={t(s.name)} onClick={() => go('settings', s.id)}>{s.id === current.id && <Marker group="settings" />}{s.icon}<span>{t(s.name)}</span></button>)}
-        {!list.length && <p className="sub px-2.5">{t('Kein Bereich passt.')}</p>}
+        {hits.length > 0 && <div role="group" aria-label={t('Einzelne Einstellungen')} className="mt-2 border-t border-white/10 pt-2 max-[1099px]:contents">{hits.map((x) => <button key={x.section + x.title} type="button" className="!h-auto !py-2" data-hit onClick={() => openSetting(x)}><span className="min-w-0"><span className="clip block text-ink">{t(x.title)}</span><span className="sub clip block">{t(x.name)}</span></span></button>)}</div>}
+        {!list.length && !hits.length && <p className="sub px-2.5">{t('Keine Einstellung passt.')}</p>}
       </nav>
       <div className="min-w-0 pb-6">
         <div className="mb-4 flex min-h-[40px] items-center justify-between gap-3"><h2 className="h1 !text-[1.5rem]">{t(current.name)}</h2>{current.keys.length > 0 && <button type="button" className="btn btn-small press" onClick={() => { const old = Object.fromEntries(current.keys.map((k) => [k, useSettings.getState()[k]])) as Partial<S>; reset(current.keys); toast({ text: t('Bereich zurückgesetzt'), action: { label: t('Rückgängig'), run: () => set(old) } }) }}>{t('Bereich zurücksetzen')}</button>}</div>
@@ -80,6 +85,10 @@ function General() {
         <Setting title={t('DJ-Modus')} text={t('Hintergrund, Lichtring und alle Szenen bewegen sich mit Bass und Schlag. Mit reduzierter Bewegung bleibt der Hintergrund ruhig.')}><Switch label={t('DJ-Modus')} checked={s.dj} onChange={(dj) => s.set({ dj })} /></Setting>
       </div>
       <div className="sheet">
+        <Setting title={t('Beim Schließen des Fensters')} text={t('Gilt, solange Musik läuft. Im Hintergrund bleibt Remixtify über das Symbol neben der Uhr erreichbar.')}><Segment label={t('Beim Schließen des Fensters')} value={s.background} onChange={(background) => s.set({ background })} options={[{ value: 'ask', label: t('Fragen') }, { value: 'stay', label: t('Weiterspielen') }, { value: 'quit', label: t('Beenden') }]} /></Setting>
+        <Setting title={t('Mini-Player im Vordergrund')}><Switch label={t('Mini-Player im Vordergrund')} checked={s.miniOnTop} onChange={(miniOnTop) => s.set({ miniOnTop })} /></Setting>
+      </div>
+      <div className="sheet">
         <Setting title={t('Bewegung')} text={t('Reduziert ersetzt Flüge und Parallaxe durch kurze Überblendungen.')}><Segment label={t('Bewegung')} value={s.reducedMotion} onChange={(reducedMotion) => s.set({ reducedMotion })} options={[{ value: 'system', label: t('System') }, { value: 'off', label: t('Voll') }, { value: 'on', label: t('Reduziert') }]} /></Setting>
         <Setting title={t('Hoher Kontrast')} text={t('Hellt Nebentexte, Linien und abgedunkelte Textzeilen auf.')}><Switch label={t('Hoher Kontrast')} checked={s.highContrast} onChange={(highContrast) => s.set({ highContrast })} /></Setting>
         <Setting title={t('Transparenz verringern')} text={t('Flächen werden deckend, Unschärfe entfällt.')}><Switch label={t('Transparenz verringern')} checked={s.reduceTransparency} onChange={(reduceTransparency) => s.set({ reduceTransparency })} /></Setting>
@@ -91,9 +100,13 @@ function General() {
 function Playback() {
   const a = useSession((s) => s.audio)
   const speed = useSession((s) => s.speed)
+  const { autoplay, set } = useSettings()
   if (!a) return null
   return (
     <>
+      <div className="sheet">
+        <Setting title={t('Endlos weiterspielen')} text={t('Nach dem letzten lokalen Titel folgen ähnliche aus deiner Bibliothek. Mit Wiederholung bleibt es bei deiner Auswahl.')}><Switch label={t('Endlos weiterspielen')} checked={autoplay} onChange={(v) => set({ autoplay: v })} /></Setting>
+      </div>
       <div className="sheet">
         <Range title={t('Überblendung')} text={t('Gilt zwischen Musiktiteln. Aufeinanderfolgende Albumtitel bleiben lückenlos.')} value={a.crossfade} min={0} max={20} step={1} show={(v) => (v ? `${v} s` : t('Aus'))} onChange={(crossfade) => setAudio({ crossfade })} />
         <Setting title={t('Beatmatching')} text={t('Gleicht das Tempo an, wenn beide Titel ein verlässliches Taktraster haben und höchstens 8 % auseinanderliegen.')}><Switch label={t('Beatmatching')} checked={a.beatmatch} disabled={a.crossfade === 0} onChange={(beatmatch) => setAudio({ beatmatch })} /></Setting>
@@ -227,6 +240,32 @@ function Storage() {
   const [d, setD] = useState<Awaited<ReturnType<typeof api.storage>> | null>(null)
   const load = useCallback(() => void api.storage().then(setD, fail), [])
   useEffect(load, [load])
+  const [busy, setBusy] = useState(false)
+  const backup = async () => {
+    try {
+      const path = await save({ defaultPath: `Remixtify ${new Date().toISOString().slice(0, 10)}.json`, filters: [{ name: 'JSON', extensions: ['json'] }] })
+      if (!path) return
+      await api.exportBackup(path)
+      toast({ text: t('Sicherung gespeichert') })
+    } catch (e) {
+      fail(e)
+    }
+  }
+  const restore = async () => {
+    const path = await pickFile(['json'], 'JSON')
+    if (!path) return
+    setBusy(true)
+    try {
+      const { report: r, problems } = await api.importBackup(path)
+      const missing = r.missing ? ` ${t('{n} fehlen noch, binde ihren Ordner ein.', { n: count(r.missing, 'Datei', 'Dateien') })}` : ''
+      toast({ text: `${t('Sicherung eingelesen: {n}.', { n: count(r.playlists, 'Playlist', 'Playlists') })}${missing}${problems.length ? ` ${problems[0]}` : ''}`, ttl: 9000 })
+      load()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
   const clear = (what: 'covers' | 'episodes') => void api.clearCache(what).then((n) => { toast({ text: t('{x} freigegeben', { x: bytes(n) }) }); load() }, fail)
   return (
     <>
@@ -235,6 +274,10 @@ function Storage() {
         <Setting title={t('Geladene Podcast-Folgen')} text={t('Folgen werden beim Abspielen vollständig geladen und sind danach offline verfügbar.')}><span className="flex items-center gap-3"><span className="tnum">{d ? bytes(d.episodes) : '…'}</span><ConfirmButton label={t('Leeren')} confirm={t('Wirklich leeren')} onConfirm={() => clear('episodes')} /></span></Setting>
         <Setting title={t('Coverbilder')} text={t('Entfernt Vorschaubilder und nicht mehr benutzte Cover.')}><span className="flex items-center gap-3"><span className="tnum">{d ? bytes(d.covers) : '…'}</span><button type="button" className="btn btn-small press" onClick={() => clear('covers')}>{t('Aufräumen')}</button></span></Setting>
         <Setting title={t('Datenbank')} text={d?.dataDir}><span className="tnum">{d ? bytes(d.database) : '…'}</span></Setting>
+      </div>
+      <div className="sheet">
+        <Setting title={t('Sicherung speichern')} text={t('Playlists, Lieblingssongs, Verlauf, Songtexte, Übergänge und Einstellungen in einer Datei. Musik, Passwörter und Zugänge sind nicht enthalten.')}><button type="button" className="btn btn-small press" onClick={() => void backup()}>{t('Speichern')}</button></Setting>
+        <Setting title={t('Sicherung einlesen')} text={t('Ergänzt deine Bibliothek und übernimmt die Einstellungen. Auf einem neuen Rechner finden sich Titel wieder, sobald ihr Ordner eingebunden ist.')}><button type="button" className="btn btn-small press" disabled={busy} onClick={() => void restore()}>{busy ? t('Einen Moment') : t('Datei wählen')}</button></Setting>
       </div>
       <button type="button" className="btn press" onClick={() => void pickFolder()}>{t('Musikordner einbinden')}</button>
     </>
@@ -268,9 +311,8 @@ function Connections() {
           if (s.discord && /^\d{17,20}$/.test(discordId)) void api.configureDiscord(discordId).catch(fail)
         }} /></Setting>
       </div>
-      <div className="sheet">
-        <Setting title={t('Mini-Player im Vordergrund')}><Switch label={t('Mini-Player im Vordergrund')} checked={s.miniOnTop} onChange={(miniOnTop) => s.set({ miniOnTop })} /></Setting>
-      </div>
+      <Phone />
+      <ListenBrainz />
     </>
   )
 }
@@ -280,7 +322,7 @@ export const SHORTCUTS: [string, string][] = [
   ['L', 'Songtext'], ['Q', 'Warteschlange'], ['F', 'Kinomodus'], ['F11', 'Vollbild'], ['S', 'Zufallswiedergabe'], ['R', 'Wiederholung'], ['H', 'Herz für den laufenden Titel'], ['Alt ← →', 'Seitenverlauf'], ['Alt ↑ ↓', 'Zeile in Playlist oder Warteschlange verschieben'], ['Umschalt F10', 'Kontextmenü'], ['Esc', 'Oberste Ebene schließen'],
 ]
 
-const Keys = () => <div className="sheet">{SHORTCUTS.map(([k, v]) => <Setting key={k} title={t(v)}><span className="kbd !text-[0.75rem]">{t(k)}</span></Setting>)}</div>
+const Keys = () => <><GlobalKeys /><div className="sheet"><h3 className="h2 pt-3">{t('In der App')}</h3>{SHORTCUTS.map(([k, v]) => <Setting key={k} title={t(v)}><span className="kbd !text-[0.75rem]">{t(k)}</span></Setting>)}</div></>
 
 function Updates() {
   const u = useApp((s) => s.update)

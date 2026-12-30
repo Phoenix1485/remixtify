@@ -25,8 +25,9 @@ export const api = {
   setTimer: (timer: T.Timer | null, trackEnd = false) => invoke<void>('set_timer', { timer, trackEnd }),
   setLiked: (id: number, liked: boolean) => invoke<T.Track>('set_liked', { id, liked }),
   setPins: (pins: T.Pin[]) => invoke<void>('set_pins', { pins }),
-  createPlaylist: (name: string, tracks: number[] = [], folder: string | null = null) =>
-    invoke<number>('create_playlist', { name, tracks, folder }),
+  createPlaylist: (name: string, tracks: number[] = [], folder: string | null = null, rules: unknown = null) =>
+    invoke<number>('create_playlist', { name, tracks, folder, rules }),
+  setPlaylistRules: (id: number, rules: unknown) => invoke<void>('set_playlist_rules', { id, rules }),
   updatePlaylist: (p: Pick<T.Playlist, 'id' | 'name' | 'description' | 'folder'>) =>
     invoke<void>('update_playlist', { id: p.id, name: p.name, description: p.description, folder: p.folder }),
   setPlaylistItems: (id: number, items: T.PlaylistItem[]) => invoke<void>('set_playlist_items', { id, items }),
@@ -79,8 +80,8 @@ export const api = {
   spotifyDisconnect: () => invoke<void>('spotify_disconnect'),
   spotifyGet: <R>(path: string) => invoke<R>('spotify_get', { path }),
   spotifyToken: () => invoke<string>('spotify_token'),
-  spotifyControl: (action: string, arg: Record<string, unknown> = {}) => invoke<void>('spotify_control', { action, arg }),
-  foreignStatus: (now: { title: string; artist: string; album: string; positionMs: number; durationMs: number; playing: boolean } | null) => invoke<void>('foreign_status', { now }),
+  spotifyControl: <R = void>(action: string, arg: Record<string, unknown> = {}) => invoke<R>('spotify_control', { action, arg }),
+  foreignStatus: (now: T.ForeignNow | null) => invoke<void>('foreign_status', { now }),
   addSpotifyPlays: (plays: T.SpotifyPlay[]) => invoke<number>('add_spotify_plays', { plays }),
   spotifyPlays: (from: number, to: number) => invoke<T.SpotifyPlay[]>('spotify_plays', { from, to }),
   spotifyCover: (url: string) => invoke<string | null>('spotify_cover', { url }),
@@ -90,6 +91,20 @@ export const api = {
   checkUpdate: () => invoke<void>('check_update'),
   installUpdate: () => invoke<void>('install_update'),
   revealFile: (id: number) => invoke<void>('reveal_file', { id }),
+  coverFromFile: (path: string) => invoke<string>('cover_from_file', { path }),
+  /** `cover` nennt ein abgelegtes Bild, ein leerer Text entfernt es, `null` lässt es stehen. */
+  writeTags: (ids: number[], patch: T.TagPatch, cover: string | null) => invoke<string[]>('write_tags', { ids, patch, cover }),
+  writeImage: (path: string, data: string) => invoke<void>('write_image', { path, data }),
+  exportBackup: (path: string) => invoke<void>('export_backup', { path }),
+  importBackup: (path: string) => invoke<{ report: { playlists: number; liked: number; plays: number; missing: number }; problems: string[] }>('import_backup', { path }),
+  quit: () => invoke<void>('quit'),
+  hideWindow: () => invoke<void>('hide_window'),
+  act: (name: string, value?: number) => invoke<void>('act', { name, value }),
+  setShortcuts: (map: Record<string, string>) => invoke<Record<string, string>>('set_shortcuts', { map }),
+  scrobbleConnect: (token: string) => invoke<T.Scrobble>('scrobble_connect', { token }),
+  scrobbleDisconnect: () => invoke<T.Scrobble>('scrobble_disconnect'),
+  remoteStatus: () => invoke<T.RemoteStatus>('remote_status'),
+  setRemote: (on: boolean, renew = false) => invoke<T.RemoteStatus>('set_remote', { on, renew }),
 }
 
 export interface WindowState { minimized?: boolean; maximized?: boolean; fullscreen?: boolean; focused?: boolean; hidden?: boolean }
@@ -110,6 +125,9 @@ export interface Events {
   lyrics: { id: number }
   discord: { connected: boolean; error: string | null }
   update: T.UpdatePhase
+  scrobble: T.Scrobble
+  order: { name: string; value: number | null }
+  closing: null
   window: WindowState
 }
 

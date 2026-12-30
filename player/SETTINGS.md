@@ -5,10 +5,13 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | Bereich | Einstellung | Werte | Standard | T |
 |---|---|---|---|---|
 | Allgemein | Sprache | Deutsch, English | Deutsch | |
+| | Beim Schließen des Fensters | Fragen, Weiterspielen, Beenden | Fragen | |
+| | Mini-Player im Vordergrund | an, aus | an | |
 | | Bewegung | System, Voll, Reduziert | System | |
 | | Hoher Kontrast | an, aus | aus | |
 | | Transparenz verringern | an, aus | aus | |
-| Wiedergabe | Überblendung | 0–20 s | 0 | |
+| Wiedergabe | Endlos weiterspielen | an, aus | an | |
+| | Überblendung | 0–20 s | 0 | |
 | | Beatmatching | an, aus | an | |
 | | Lautstärke angleichen | an, aus (−14 LUFS) | an | |
 | | Mono | an, aus | aus | |
@@ -42,14 +45,20 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | | Kinomodus | 14 | Cover | ja |
 | Leistung | Performance-Modus | Aus, Automatisch, An | Automatisch | |
 | | Bildrate der Effekte | 30, 60, 120, 144, Bildschirm | 60 | |
-| Speicher | Folgen leeren, Cover aufräumen | | | |
+| Speicher | Folgen leeren, Cover aufräumen, Sicherung speichern und einlesen | | | |
 | Verbindungen | Demostücke | an, aus | | |
 | | Discord-Status und Anwendungs-ID | | aus | |
-| | Mini-Player im Vordergrund | an, aus | an | |
+| | Handy als Fernbedienung | an, aus | aus | |
+| | ListenBrainz | User Token, liegt in der Windows-Anmeldeinformationsverwaltung | aus | |
+| Tastatur | Globale Tasten | an, aus, acht Befehle frei belegbar | aus | |
+| Startseite | Abschnitte | Reihenfolge und Sichtbarkeit | alle | |
+| Bibliothek | Quelle | Alle, Lokal, Spotify | Alle | |
 | Info | Updates automatisch suchen und laden | an, aus | an | |
 | Profil | Name, Hörverlauf führen, Verlauf löschen | | Verlauf an | |
 
 **Theme-Datei** · JSON mit `format: "remixtify-theme"`, `version` und `theme`. Name, Verlauf, IDs und Suchbegriffe sind nie enthalten.
+
+**Sicherung** · JSON mit `format: "remixtify-backup"`. Einlesen ergänzt den Bestand und lässt sich wiederholen. Titel finden sich über Pfad, Fingerabdruck oder Namen wieder. Zugänge und Schlüssel sind nie enthalten.
 
 ## Umgebungsvariablen für Tests
 
@@ -59,4 +68,6 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | `REMIXTIFY_AUDIO=null` | stumme Senke statt Audiogerät |
 | `REMIXTIFY_SPOTIFY` | Adresse eines nachgestellten Spotify-Servers, gilt nur zusammen mit `REMIXTIFY_TEST` |
 | `REMIXTIFY_LYRICS` | Adresse eines nachgestellten Textdienstes, ohne sie fragen Tests nichts ab |
+| `REMIXTIFY_LISTENBRAINZ` | Adresse eines nachgestellten ListenBrainz-Servers, nur mit `REMIXTIFY_TEST` |
+| `REMIXTIFY_SYSTEM` | legt auch im Test das Symbol im Infobereich an und belegt globale Tasten |
 | `REMIXTIFY_TEST` | Fenster außerhalb des Bildschirms, ohne Fokus und Taskleiste |

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api, message } from '@/lib/api'
+import { cleanRules, evaluate, type Heard } from '@/lib/smart'
 import type { Feed, Folder, Library, Pin, Playlist, Track } from '@/lib/types'
 import { toast } from './toast'
 
@@ -80,8 +81,13 @@ export function buildIndex(tracks: Track[]): Index {
   return { byId, music, episodes, albums, books, artists, liked }
 }
 
+/** Der Inhalt intelligenter Playlists folgt aus ihren Regeln. Alle Ansichten lesen ihn danach wie bei jeder anderen. */
+export const fillSmart = (playlists: Playlist[], music: Track[], heard: Heard) =>
+  playlists.map((p) => (p.rules ? { ...p, items: evaluate(cleanRules(p.rules), music, heard).map((x) => ({ id: x.id, trackId: x.id, addedAt: x.addedAt })) } : p))
+
 interface Store extends Index {
   tracks: Track[]
+  heard: Heard
   playlists: Playlist[]
   feeds: Feed[]
   folders: Folder[]
@@ -98,13 +104,18 @@ interface Store extends Index {
 export const useLibrary = create<Store>()((set, get) => ({
   ...buildIndex([]),
   tracks: [],
+  heard: new Map(),
   playlists: [],
   feeds: [],
   folders: [],
   pins: [],
   loaded: false,
   error: null,
-  apply: (l) => set({ ...l, ...buildIndex(l.tracks), loaded: true, error: null }),
+  apply: (l) => {
+    const index = buildIndex(l.tracks)
+    const heard: Heard = new Map(l.heard.map(([id, n, last]) => [id, { n, last }]))
+    set({ ...l, ...index, heard, playlists: fillSmart(l.playlists, index.music, heard), loaded: true, error: null })
+  },
   reload: async () => {
     try {
       get().apply(await api.library())
@@ -116,7 +127,8 @@ export const useLibrary = create<Store>()((set, get) => ({
     const old = get().byId.get(t.id)
     if (!old) return
     const tracks = get().tracks.map((x) => (x.id === t.id ? t : x))
-    set({ tracks, ...buildIndex(tracks) })
+    const index = buildIndex(tracks)
+    set({ tracks, ...index, playlists: fillSmart(get().playlists, index.music, get().heard) })
   },
   toggleLike: async (id) => {
     const t = get().byId.get(id)

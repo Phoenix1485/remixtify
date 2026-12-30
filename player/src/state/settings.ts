@@ -61,8 +61,16 @@ export interface Settings {
   /** Hintergrund, Lichtring und Szenen folgen Bass und Schlag. */
   dj: boolean
   playerDock: 'bottom' | 'right'
-  librarySource: 'local' | 'spotify'
+  libraryFrom: 'all' | 'local' | 'spotify'
   librarySort: 'recent' | 'name' | 'artist'
+  /** Nach dem letzten Titel mit Ähnlichem weiterspielen. */
+  autoplay: boolean
+  /** Was beim Schließen passiert, während Musik läuft. */
+  background: 'ask' | 'stay' | 'quit'
+  globalKeys: boolean
+  shortcuts: Record<string, string>
+  homeOrder: string[]
+  homeHidden: string[]
 }
 
 export const DEFAULTS: Settings = {
@@ -114,8 +122,14 @@ export const DEFAULTS: Settings = {
   libraryView: 'list',
   dj: false,
   playerDock: 'bottom',
-  librarySource: 'local',
+  libraryFrom: 'all',
   librarySort: 'recent',
+  autoplay: true,
+  background: 'ask',
+  globalKeys: false,
+  shortcuts: { toggle: 'Control+Alt+Space', next: 'Control+Alt+ArrowRight', previous: 'Control+Alt+ArrowLeft', like: 'Control+Alt+KeyH', volumeUp: 'Control+Alt+ArrowUp', volumeDown: 'Control+Alt+ArrowDown', mini: 'Control+Alt+KeyP', show: 'Control+Alt+KeyR' },
+  homeOrder: [],
+  homeHidden: [],
 }
 
 const RANGES: Partial<Record<keyof Settings, [number, number]>> = {
@@ -141,7 +155,8 @@ const CHOICES: Partial<Record<keyof Settings, readonly unknown[]>> = {
   bandMode: ['basic', 'pro'],
   libraryView: ['list', 'grid'],
   playerDock: ['bottom', 'right'],
-  librarySource: ['local', 'spotify'],
+  libraryFrom: ['all', 'local', 'spotify'],
+  background: ['ask', 'stay', 'quit'],
   librarySort: ['recent', 'name', 'artist'],
 }
 
@@ -171,6 +186,9 @@ export function sanitize(raw: unknown, base: Settings = DEFAULTS): Settings {
       if (v === null || isHex(v)) out[key] = v
     } else if (key === 'lyricsFx' || key === 'cinemaFx') {
       out[key] = validFx(v, base[key])
+    } else if (key === 'shortcuts') {
+      const given = (v ?? {}) as Record<string, unknown>
+      out[key] = Object.fromEntries(Object.entries(base.shortcuts).map(([k, d]) => [k, typeof given[k] === 'string' && given[k].length < 60 ? given[k] : d]))
     } else if (Array.isArray(DEFAULTS[key])) {
       if (Array.isArray(v)) out[key] = v
     } else if (typeof v === typeof DEFAULTS[key]) {

@@ -49,13 +49,16 @@ export interface Playlist {
   folder: string | null
   createdAt: number
   items: PlaylistItem[]
+  /** Regeln einer intelligenten Playlist. `items` folgt dann daraus und wird nie gespeichert. */
+  rules?: unknown
 }
 export interface Feed { id: number; url: string; title: string; author: string; description: string; cover: string | null; updatedAt: number }
 export interface Folder { path: string; kind: string; scannedAt: number | null }
 export interface Pin { kind: string; id: string }
-export interface Library { tracks: Track[]; playlists: Playlist[]; feeds: Feed[]; folders: Folder[]; pins: Pin[] }
+export interface Library { tracks: Track[]; playlists: Playlist[]; feeds: Feed[]; folders: Folder[]; pins: Pin[]; heard: [id: number, n: number, last: number][] }
 
-export interface Entry { id: number; trackId: number; manual: boolean }
+/** `auto` kennzeichnet Vorschläge, die nach den gewählten Titeln weiterspielen. */
+export interface Entry { id: number; trackId: number; manual: boolean; auto?: boolean }
 export interface PlayContext { kind: string; id: string; title: string }
 export type Repeat = 'off' | 'all' | 'one'
 export type Timer = { kind: 'until'; endsAt: number } | { kind: 'trackEnd'; entry: number } | { kind: 'chapterEnd'; atMs: number }
@@ -128,6 +131,13 @@ export interface Capabilities {
   syncedVisuals: boolean
   statistics: boolean
 }
+export interface Scrobble { user: string | null; pending: number; error: string | null }
+export interface RemoteStatus { on: boolean; url: string | null; qr: string | null }
+export interface TagPatch { title?: string; artist?: string; album?: string; albumArtist?: string; genre?: string; year?: string; trackNo?: string; discNo?: string }
+export interface ForeignNow {
+  title: string; artist: string; album: string; positionMs: number; durationMs: number; playing: boolean
+  cover: string | null; liked: boolean; shuffle: boolean; repeat: Repeat; next: { id: number; title: string; artist: string; cover: string | null }[]
+}
 export interface ScanReport { found: number; added: number; updated: number; missing: number; failed: string[] }
 
 export type UpdatePhase =
@@ -145,6 +155,7 @@ export interface Boot {
   settings: unknown
   providers: { id: string; capabilities: Capabilities }[]
   spotify: boolean
+  scrobble: Scrobble
   platform: string
   version: string
   userName: string

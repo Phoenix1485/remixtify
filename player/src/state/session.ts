@@ -68,6 +68,9 @@ export const external: { current: External | null } = { current: null }
 
 /** Spielt Titel, die nicht aus der eigenen Bibliothek kommen. Die Quelle trägt sich beim Laden ein. */
 export const guestPlayer: { play: (tracks: Track[], start: number, shuffle?: boolean) => void; enqueue: (tracks: Track[]) => void; surprise: () => boolean } = { play: () => {}, enqueue: () => {}, surprise: () => false }
+/** Solange eine Klangänderung unterwegs ist, wäre die Rückmeldung der vorigen schon veraltet. */
+export const audioBusy = { current: false }
+
 const isGuest = (x: Track | undefined) => x?.source === 'spotify'
 
 /** Titel fremder Quellen haben negative Nummern und stehen nie in der Bibliothek. */
@@ -152,6 +155,11 @@ export const player = {
   mute: () => {
     const s = useSession.getState()
     player.volume(s.volume || 0.5, !s.muted)
+  },
+  like: () => {
+    if (external.current) return void external.current.like()
+    const id = useSession.getState().trackId
+    if (id !== null) void useLibrary.getState().toggleLike(id)
   },
   shuffle: () => {
     if (external.current) return external.current.shuffle()

@@ -81,6 +81,14 @@ Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/polic
 
 **Suche.** `state/find.ts` mischt beide Quellen. Was lokal vorliegt, erscheint nur einmal und trägt den Hinweis „Lokal“.
 
+**Befehle von außen.** Infobereich, globale Tasten und Handy laufen alle durch `control.rs`. Spielt Spotify, geht der Befehl als Ereignis an die Oberfläche, sonst direkt an den Player.
+
+**Fernbedienung.** `remote.rs` liefert eine einzelne Seite und eine kleine Schnittstelle. Jede Anfrage braucht den 128-Bit-Schlüssel aus dem QR-Code, er steht hinter `#` und damit in keinem Protokoll. Beenden und Fenster öffnen sind von dort gesperrt.
+
+**Intelligente Playlists.** Gespeichert sind nur Regeln. `lib/smart.ts` füllt daraus beim Laden `items`, alle Ansichten behandeln sie wie andere Playlists.
+
+**Endlos und DJ-Mix.** `similar.rs` hängt Vorschläge an die Warteschlange, sobald sie leerläuft, markiert mit `auto`. Der DJ-Mix ordnet in `lib/djmix.ts`, die Übergänge wählt `dj_transition` im Mixer. Eigene, gespeicherte Übergänge gehen vor.
+
 **Mini-Player.** Der Spotify-Player lebt im Hauptfenster, `state/relay.ts` überträgt Stand und Tasten.
 
 **Songtexte.** `online.rs` fragt LRCLIB nach Interpret, Titel, Album und Dauer, liest Wort- und Zeilenzeiten und legt Treffer in der Datenbank ab. Zeitmarken gelten nur, wenn die Dauer auf drei Sekunden passt. Eigener Text geht immer vor. Gesucht wird vom genauen Titel über jeden Interpreten bis zur anderen Fassung. `TapSync` setzt Zeitmarken im Takt der Leertaste.

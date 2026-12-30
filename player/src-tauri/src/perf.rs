@@ -24,18 +24,31 @@ impl Default for Meter {
     }
 }
 
+/// Ein Prozess samt allen Nachkommen. Windows vergibt Nummern neu, ein fremder Prozess kann deshalb eine Nummer
+/// aus dieser Familie als Elternteil nennen. Kinder sind nie älter als ihre Eltern, und keines zählt zweimal.
+fn family(root: Pid, all: &[(Pid, Option<Pid>, u64)]) -> Vec<Pid> {
+    let born = |id: Pid| all.iter().find(|p| p.0 == id).map_or(0, |p| p.2);
+    let mut tree = vec![root];
+    let mut i = 0;
+    while i < tree.len() {
+        let (parent, since) = (tree[i], born(tree[i]));
+        for (id, of, start) in all {
+            if *of == Some(parent) && *start >= since && !tree.contains(id) {
+                tree.push(*id);
+            }
+        }
+        i += 1;
+    }
+    tree
+}
+
 impl Meter {
     pub fn read(&self) -> Usage {
         let mut sys = self.0.lock().unwrap_or_else(|p| p.into_inner());
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory());
         let root = Pid::from_u32(std::process::id());
-        let mut tree = vec![root];
-        let mut i = 0;
-        while i < tree.len() {
-            let parent = tree[i];
-            tree.extend(sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(id, _)| *id));
-            i += 1;
-        }
+        let all: Vec<(Pid, Option<Pid>, u64)> = sys.processes().iter().map(|(id, p)| (*id, p.parent(), p.start_time())).collect();
+        let tree = family(root, &all);
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
         let mut u = Usage { app_bytes: 0, webview_bytes: 0, shared_bytes: 0, processes: tree.len(), cpu: 0.0 };
         for id in tree {
@@ -100,6 +113,16 @@ pub fn background_thread() {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reused_process_numbers_cannot_loop() {
+        let p = |id: u32, of: u32, start: u64| (Pid::from_u32(id), Some(Pid::from_u32(of)), start);
+        // 1 startet 2 und 3. Die 9 ist älter und nennt nur zufällig dieselbe Nummer, 1 und 3 verweisen im Kreis.
+        let all = [p(1, 3, 100), p(2, 1, 101), p(3, 1, 100), p(9, 1, 50), p(4, 9, 60)];
+        let mut tree: Vec<u32> = family(Pid::from_u32(1), &all).iter().map(|p| p.as_u32()).collect();
+        tree.sort();
+        assert_eq!(tree, [1, 2, 3]);
+    }
 
     #[test]
     fn private_memory_is_part_of_the_working_set() {

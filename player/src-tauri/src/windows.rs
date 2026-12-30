@@ -1,4 +1,4 @@
-use crate::App;
+use crate::{App, control};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -17,6 +17,11 @@ const REST: std::time::Duration = std::time::Duration::from_secs(10);
 /// Testläufe öffnen das Fenster außerhalb des sichtbaren Bereichs und ohne Fokus.
 pub fn testing() -> bool {
     std::env::var_os("REMIXTIFY_TEST").is_some()
+}
+
+/// Infobereich und globale Tasten gehören dem ganzen Rechner. Tests belegen sie nur auf ausdrücklichen Wunsch.
+pub fn system() -> bool {
+    !testing() || std::env::var_os("REMIXTIFY_SYSTEM").is_some()
 }
 
 /// Der Fensterbau verwirft Positionen außerhalb aller Monitore, ein nachträgliches Setzen nicht.
@@ -74,6 +79,62 @@ pub fn reveal(w: &WebviewWindow) {
     if !testing() {
         let _ = w.set_focus();
     }
+}
+
+/// Holt das Hauptfenster zurück, egal ob es minimiert, versteckt oder nur verdeckt ist.
+pub fn show_main(h: &AppHandle) {
+    let Some(w) = h.get_webview_window("main") else { return };
+    if let Some(m) = h.get_webview_window("mini") {
+        let _ = m.destroy();
+    }
+    let _ = w.unminimize();
+    reveal(&w);
+    low_memory(&w, false);
+    let _ = w.emit("window", json!({ "hidden": false, "minimized": false }));
+}
+
+pub fn hide_main(h: &AppHandle) {
+    let Some(w) = h.get_webview_window("main") else { return };
+    remember(&w);
+    let _ = w.hide();
+    low_memory(&w, true);
+    let _ = w.emit("window", json!({ "hidden": true }));
+}
+
+pub fn quit(h: &AppHandle) {
+    if let Some(w) = h.get_webview_window("main") {
+        remember(&w);
+    }
+    h.state::<App>().player.shutdown();
+    h.exit(0);
+}
+
+/// Läuft Musik, entscheidet die Einstellung, ob sie weiterspielt. Beim ersten Mal fragt die Oberfläche.
+/// Ein zweiter Klick auf Schließen beendet immer, auch wenn die Oberfläche hängt.
+fn close_main(h: &AppHandle) -> bool {
+    let app = h.state::<App>();
+    let again = app.asked.lock().unwrap().replace(std::time::Instant::now()).is_some_and(|t| t.elapsed().as_secs() < 8);
+    if !control::playing(&app) {
+        quit(h);
+        return true;
+    }
+    match control::settings(&app)["background"].as_str() {
+        Some("quit") => quit(h),
+        Some("stay") => {
+            hide_main(h);
+            return false;
+        }
+        _ if again => quit(h),
+        _ => {
+            if let Some(w) = h.get_webview_window("main") {
+                let _ = w.unminimize();
+                reveal(&w);
+                let _ = w.emit("closing", ());
+            }
+            return false;
+        }
+    }
+    true
 }
 
 pub fn mini(h: &AppHandle, open: bool, on_top: bool, square: bool) -> Result<(), String> {
@@ -219,11 +280,11 @@ pub fn on_event(window: &tauri::Window, e: &WindowEvent) {
             }
             let _ = w.emit("window", state);
         }
-        WindowEvent::CloseRequested { .. } => {
+        WindowEvent::CloseRequested { api, .. } => {
             if window.label() == "main" {
-                remember(&w);
-                h.state::<App>().player.shutdown();
-                h.exit(0);
+                if !close_main(h) {
+                    api.prevent_close();
+                }
             } else if let Some(main) = h.get_webview_window("main") {
                 low_memory(&main, false);
                 reveal(&main);

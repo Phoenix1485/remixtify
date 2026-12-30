@@ -28,24 +28,29 @@ Jeder Push auf `main`, der die App ändert, baut über `.github/workflows/releas
 ```powershell
 npm run check        # Texte, Typen, Lint, Frontend-Tests, Clippy, Rust-Tests
 npm run test:e2e     # steuert die gebaute App, stumm und außerhalb des Bildschirms
+node tests/e2e/system.mjs  # Infobereich und globale Tasten, von Hand
 npm run bench        # misst Start, Speicher, CPU, GPU und Bildzeiten
 ```
 
 ## Funktionen
 
-**Bibliothek** · Startseite, Suche, Schnellsuche (Strg+K), Vollansicht mit Liste, Raster, Filtern, Pins und Ordnern, Lieblingssongs, Playlists mit Editor, Alben, Interpreten, Titeldetails mit Credits, „Ähnliches hören“, Verlauf, Profil, Rückblick.
+**Bibliothek** · Startseite, Suche, Schnellsuche (Strg+K), Vollansicht mit Liste, Raster, Filtern, Pins und Ordnern, Lieblingssongs, Playlists mit Editor, intelligente Playlists nach Regeln, Alben, Interpreten, Titeldetails mit Credits, „Ähnliches hören“, Verlauf, Profil, Rückblick.
 
-**Lokale Dateien** · Ordner einlesen, Drag-and-drop, fehlende Dateien neu zuordnen, Duplikate, Hörbücher mit Kapiteln und Lesezeichen, Podcasts über RSS. Formate: MP3, FLAC, WAV, M4A/M4B (AAC, ALAC), OGG Vorbis.
+**Lokale Dateien** · Ordner einlesen, Drag-and-drop, verschobene Dateien wiedererkennen, Duplikate, Tags und Cover bearbeiten, Hörbücher mit Kapiteln und Lesezeichen, Podcasts über RSS. Formate: MP3, FLAC, WAV, M4A/M4B (AAC, ALAC), OGG Vorbis.
 
-**Wiedergabe** · Eine Sitzung für alle Fenster, Warteschlange mit eigenen Eintrags-IDs, Shuffle, Wiederholung, lückenlose Übergänge, Sleep-Timer mit Ausblendung, Tempo für Gesprochenes, Ausgabegerät, Medientasten des Systems, Mini-Player, Vollbild.
+**Wiedergabe** · Eine Sitzung für alle Fenster, Warteschlange mit eigenen Eintrags-IDs, Shuffle, Wiederholung, lückenlose Übergänge, Endlos-Wiedergabe mit ähnlichen Titeln, Weiterspielen im Infobereich, globale Tasten, Sleep-Timer mit Ausblendung, Tempo für Gesprochenes, Ausgabegerät, Medientasten des Systems, Mini-Player, Vollbild.
 
-**Klang** · Equalizer Basic (6 Bänder) und Pro (8 Bänder mit Frequenz, Verstärkung, Güte), Spektrum, eigene Presets, Vorverstärker, Limiter, vier Effekte, Lautheitsangleichung, Crossfade, Beatmatching, Übergangseditor mit elf Voreinstellungen und Vorschau, Erkennung von Tempo und Tonart.
+**Klang** · Equalizer Basic (6 Bänder) und Pro (8 Bänder mit Frequenz, Verstärkung, Güte), Spektrum, eigene Presets, Vorverstärker, Limiter, vier Effekte, Lautheitsangleichung, Crossfade, Beatmatching, Übergangseditor mit elf Voreinstellungen und Vorschau, DJ-Mix nach Tempo und Tonart, Erkennung von Tempo und Tonart.
 
 **Darstellung** · 30 Player-Designs, 14 Kinomodi, wortgenaue Texte mit 32 Kombinationen, Farben aus dem Cover, Design-Editor, Themes als JSON, DJ-Modus im Takt der Musik, Player unten oder rechts, Modi Liquid Glass, Classic, OLED Schwarz und Performance, Deutsch und Englisch.
 
 **Spotify** · Anmelden und die eigenen Playlists, Alben, Interpreten und Lieblingssongs direkt in der App hören, dazu Suche im Katalog, Herz, Warteschlange und Gerätewechsel. Songtexte, Player-Designs, Kinomodi, Verlauf, Rückblick, Mini-Player und Discord-Status gelten auch hier, die Suche findet lokale Musik und Spotify zusammen. Nötig sind Premium und eine eigene Client-ID, die App führt durch die Einrichtung.
 
-**Discord** · Status mit eigener Anwendungs-ID. Aus, bis du ihn einrichtest.
+**Handy** · Fernbedienung im eigenen WLAN per QR-Code: Steuerung, Warteschlange, Suche. Aus, bis du sie einschaltest.
+
+**Sicherung** · Playlists, Verlauf, Texte und Einstellungen in einer Datei, auch für den Umzug auf einen anderen Rechner. Rückblick als Bild.
+
+**Discord und ListenBrainz** · Status mit eigener Anwendungs-ID, Hörverlauf mit eigenem Zugang. Beides aus, bis du es einrichtest.
 
 ## Dokumentation
 
