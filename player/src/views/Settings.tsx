@@ -281,7 +281,7 @@ function Updates() {
     current: t('Du hast die neueste Version.'),
     downloading: u.phase === 'downloading' ? t('Lädt Version {x}, {n} %.', { x: u.version, n: u.percent ?? 0 }) : '',
     ready: u.phase === 'ready' ? t('Version {x} ist bereit', { x: u.version }) : '',
-    failed: u.phase === 'failed' ? u.message : '',
+    failed: u.phase === 'failed' ? t(u.message) : '',
   }[u.phase]
   return (
     <>

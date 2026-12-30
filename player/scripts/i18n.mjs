@@ -28,6 +28,9 @@ export function keys() {
     if (/Home\.tsx/.test(f)) for (const m of s.matchAll(/return '(Gut[^']+)'/g)) out.add(m[1])
   }
   for (const r of ['Komposition', 'Text', 'Produktion', 'Mitwirkung', 'Mischung', 'Remix', 'Leitung', 'Label', 'Klangerzeugung']) out.add(r)
+  // Meldungen aus update.rs, die die Oberfläche übersetzt.
+  const rust = readFileSync(join(src, '../src-tauri/src/update.rs'), 'utf8')
+  for (const m of rust.matchAll(/(?:explain|Err)\("([^"]+)"/g)) out.add(m[1])
   const CODE = /^(audioEffects|bandMode|basic|eqPreset|error|fps|localPlayback|lyrics|mixing|performance|statistics|syncedVisuals)$/
   return [...out].filter((k) => /\p{L}/u.test(k) && !CODE.test(k)).sort((a, b) => a.localeCompare(b, 'de'))
 }

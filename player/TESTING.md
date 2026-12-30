@@ -9,7 +9,7 @@
 | Ende zu Ende | `npm run test:e2e` | die gebaute App über das DevTools-Protokoll |
 | Messung | `npm run bench` | siehe PERFORMANCE.md |
 
-Stand 30. Dezember 2026: 67 Rust-, 42 Frontend- und 58 End-to-End-Tests bestanden.
+Stand 30. Dezember 2026: 69 Rust-, 42 Frontend- und 59 End-to-End-Tests bestanden.
 
 Einzelne E2E-Gruppen: `npm run test:e2e -- text system`. Gruppen: `uebergaenge`, `text`, `bibliothek`, `dateien`, `ansichten`, `system`. `dateien` erzeugt seine Audiodateien mit ffmpeg.
 
@@ -36,5 +36,7 @@ Testläufe öffnen das Fenster bei −20000 Pixeln, ohne Fokus und Taskleiste, m
 - Limiter: Spitzen mit vierfachem Pegel bleiben unter der Grenze
 
 ## Von Hand
+
+`node tests/e2e/update.mjs` fragt den echten Update-Kanal ab, lädt eine neuere Version und prüft den Knopf. Es installiert nichts.
 
 `node tests/e2e/shots.mjs <Ordner> [Filter]` erzeugt Bilder aller Ansichten bei 1280 × 800 für den Vergleich mit den Referenzen.

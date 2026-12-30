@@ -55,13 +55,18 @@ fn set(h: &AppHandle, phase: Phase) {
     let _ = h.emit("update", phase);
 }
 
+/// Die Ursache steht im Protokoll, die Oberfläche bekommt einen verständlichen Satz.
+fn explain(text: &str, cause: impl std::fmt::Display) -> String {
+    log::warn!("Update: {cause}");
+    text.into()
+}
+
 pub async fn check(h: &AppHandle) {
     if !h.state::<App>().updates.begin() {
         return;
     }
     set(h, Phase::Checking);
     if let Err(message) = fetch(h).await {
-        log::warn!("Update: {message}");
         set(h, Phase::Failed { message });
     }
 }
@@ -81,7 +86,7 @@ async fn fetch(h: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .check()
         .await
-        .map_err(|e| format!("Prüfung nicht möglich: {e}"))?;
+        .map_err(|e| explain("Die Suche nach Updates hat nicht geklappt. Prüfe die Internetverbindung.", e))?;
     let Some(update) = found else {
         set(h, Phase::Current);
         return Ok(());
@@ -102,7 +107,7 @@ async fn fetch(h: &AppHandle) -> Result<(), String> {
             || {},
         )
         .await
-        .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+        .map_err(|e| explain("Das Update ließ sich nicht laden. Versuch es später noch einmal.", e))?;
     *lock(&h.state::<App>().updates.ready) = Some((update, bytes));
     set(h, Phase::Ready { version });
     Ok(())
@@ -113,7 +118,7 @@ pub fn install(h: &AppHandle) -> Result<(), String> {
     let Some((update, bytes)) = lock(&h.state::<App>().updates.ready).take() else {
         return Err("Es liegt kein Update bereit".into());
     };
-    let result = update.install(&bytes).map_err(|e| format!("Installation fehlgeschlagen: {e}"));
+    let result = update.install(&bytes).map_err(|e| explain("Das Update ließ sich nicht installieren.", e));
     if let Err(message) = &result {
         set(h, Phase::Failed { message: message.clone() });
     }

@@ -136,7 +136,7 @@ function UpdateForm({ close }: { close: () => void }) {
   const { error, busy, submit } = useSubmit(() => api.installUpdate(), close)
   return (
     <form onSubmit={(e) => void submit(e)}>
-      <Problem text={error} />
+      <Problem text={error && t(error)} />
       <Buttons close={close} busy={busy} label={t('Installieren')} />
     </form>
   )
