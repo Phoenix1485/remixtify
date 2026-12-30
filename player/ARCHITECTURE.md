@@ -83,7 +83,7 @@ Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/polic
 
 **Mini-Player.** Der Spotify-Player lebt im Hauptfenster, `state/relay.ts` überträgt Stand und Tasten.
 
-**Songtexte.** `online.rs` fragt LRCLIB nach Interpret, Titel, Album und Dauer, liest Wort- und Zeilenzeiten und legt Treffer in der Datenbank ab. Zeitmarken gelten nur, wenn die Dauer auf drei Sekunden passt. Eigener Text geht immer vor.
+**Songtexte.** `online.rs` fragt LRCLIB nach Interpret, Titel, Album und Dauer, liest Wort- und Zeilenzeiten und legt Treffer in der Datenbank ab. Zeitmarken gelten nur, wenn die Dauer auf drei Sekunden passt. Eigener Text geht immer vor. Gesucht wird vom genauen Titel über jeden Interpreten bis zur anderen Fassung. `TapSync` setzt Zeitmarken im Takt der Leertaste.
 
 **Bibliothek.** Playlists, Alben, Interpreten und Lieblingssongs liegen nur im Arbeitsspeicher und verschwinden beim Abmelden. Das Backend lässt nur eine feste Liste von Lesepfaden zu und erneuert den Zugang nie doppelt.
 

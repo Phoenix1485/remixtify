@@ -9,7 +9,7 @@
 | Ende zu Ende | `npm run test:e2e` | die gebaute App über das DevTools-Protokoll |
 | Messung | `npm run bench` | siehe PERFORMANCE.md |
 
-Stand 30. Dezember 2026: 82 Rust-, 42 Frontend- und 80 End-to-End-Tests bestanden.
+Stand 30. Dezember 2026: 85 Rust-, 42 Frontend- und 81 End-to-End-Tests bestanden.
 
 Einzelne E2E-Gruppen: `npm run test:e2e -- text system`. Gruppen: `uebergaenge`, `text`, `bibliothek`, `dateien`, `ansichten`, `spotify`, `system`. `dateien` erzeugt seine Audiodateien mit ffmpeg.
 

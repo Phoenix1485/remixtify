@@ -616,7 +616,7 @@ pub fn spotify_cover(app: S, url: String) -> R<Option<String>> {
 #[derive(serde::Deserialize)]
 pub struct LyricsQuery {
     uri: String,
-    artist: String,
+    artists: Vec<String>,
     title: String,
     album: String,
     seconds: f64,
@@ -632,7 +632,7 @@ pub fn find_lyrics(app: S, q: LyricsQuery) -> R<Option<Lyrics>> {
     if !q.online {
         return Ok(None);
     }
-    crate::online::find(&app.db, &crate::online::Wanted { artist: &q.artist, title: &q.title, album: &q.album, seconds: q.seconds })
+    crate::online::find(&app.db, &crate::online::Wanted { artists: &q.artists, title: &q.title, album: &q.album, seconds: q.seconds })
 }
 
 #[tauri::command(async)]

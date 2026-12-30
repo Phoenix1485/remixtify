@@ -24,7 +24,7 @@
 - Die Ausgabe läuft im gemeinsamen Modus des Systems, nicht exklusiv.
 
 **Inhalte**
-- Songtexte kommen aus LRC-Dateien, Tags, eigener Eingabe oder der freien Datenbank LRCLIB. Neue und seltene Titel fehlen dort oft. Fehlt ein Remix, erscheint der Text der Originalfassung ohne Zeitmarken.
+- Songtexte kommen aus LRC-Dateien, Tags, eigener Eingabe oder der freien Datenbank LRCLIB. Neue und seltene Titel fehlen dort oft, bei Hardstyle etwa ein großer Teil. Eigenen Text macht man mit der Leertaste zeitgenau. Fehlt ein Remix, erscheint der Text der Originalfassung ohne Zeitmarken.
 - Podcast-Folgen werden vor dem Abspielen vollständig geladen.
 - „Musikvideo“ zeigt ein eigenes, berechnetes Motiv. Videodateien spielt die App nicht ab.
 

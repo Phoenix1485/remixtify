@@ -651,6 +651,22 @@ const groups = {
         await page.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click()
         await page.locator('.lyrics .lyric', { hasText: 'Mein Text' }).waitFor()
         await page.locator('.dialog').waitFor({ state: 'detached' })
+      })
+      await test('Text ohne Zeitmarken läuft nach dem Mittippen synchron', async () => {
+        await sp(() => { const x = window.__remixtify.useSession.getState().foreign; return window.__remixtify.api.setOwnLyrics(x.id, x.uri, 'Eins\nZwei\nDrei') })
+        await page.getByRole('button', { name: 'Zum Mitlaufen bringen' }).click()
+        await page.locator('.tap p[data-now="true"]', { hasText: 'Eins' }).waitFor()
+        for (const next of ['Zwei', 'Drei', null]) {
+          await page.waitForTimeout(700)
+          await page.keyboard.press('Space')
+          if (next) await page.locator('.tap p[data-now="true"]', { hasText: next }).waitFor()
+        }
+        assert.equal(await sp(() => window.__sdk.playing()), true)
+        await page.locator('.tap').getByRole('button', { name: 'Speichern' }).click()
+        await page.locator('.lyrics[data-synced="true"]').waitFor()
+        await page.locator('.lyrics .lyric', { hasText: 'Zwei' }).click()
+        const at = await sp(() => window.__sdk.position())
+        assert.ok(at > 900 && at < 2200, `Position ${at}`)
         for (let i = 0; i < 2; i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(450) }
         assert.equal(await sp(() => window.__remixtify.useUi.getState().stage), 'none')
       })

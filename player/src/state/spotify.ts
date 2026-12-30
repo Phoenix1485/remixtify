@@ -4,6 +4,7 @@ import { clock } from '@/lib/clock'
 import { t } from '@/lib/i18n'
 import type { Repeat, Track } from '@/lib/types'
 import { endForeign, external, guestPlayer, showForeign, useSession, type External, type Foreign } from './session'
+import { primaryArtist } from './library'
 import { useSettings } from './settings'
 import { useUi } from './ui'
 import { relay } from './relay'
@@ -205,6 +206,12 @@ const middle = (x: Loose) => (bySize(x).findLast((i) => (i.width ?? 0) >= 300) ?
 export const picture = (images?: Img[] | null) => {
   const url = [...(images ?? [])].sort((a, b) => (a.width ?? 640) - (b.width ?? 640)).find((x) => (x.width ?? 640) >= 300)?.url ?? images?.[0]?.url
   return url?.startsWith('https://') ? url : null
+}
+
+/** Alle Interpreten einzeln. Lokale Tags trennen sie nicht verlässlich, dort zählt der erste. */
+export const artistsOf = (track: Track) => {
+  const names = facts.get(track.id)?.artists.map((a) => a.name)
+  return names?.length ? names : [primaryArtist(track.artist)]
 }
 
 /** Verweise eines Spotify-Titels auf Interpret und Album. */

@@ -20,6 +20,7 @@ import { Sidebar } from '@/shell/Sidebar'
 import { Toasts } from '@/shell/Toasts'
 import { Topbar } from '@/shell/Topbar'
 import { Flyer, preloadCover } from '@/stage/CoverSlot'
+import { warmLyrics } from '@/stage/lyrics'
 import { Stage } from '@/stage/Stage'
 import { useApp } from '@/state/app'
 import { useCurrentTrack } from '@/state/session'
@@ -128,6 +129,9 @@ export default function App() {
     }
   }, [])
   useEffect(() => preloadCover(track), [track])
+  // Nur bei einem neuen Titel, nicht wenn dessen Cover nachkommt.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => warmLyrics(track), [track?.id])
 
   const narrow = w < 760
   const compact = w < 1100

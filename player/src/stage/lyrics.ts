@@ -3,7 +3,7 @@ import { api, on } from '@/lib/api'
 import { clock } from '@/lib/clock'
 import { clamp } from '@/lib/motion'
 import { ticker } from '@/lib/ticker'
-import { primaryArtist } from '@/state/library'
+import { artistsOf } from '@/state/spotify'
 import { useSettings } from '@/state/settings'
 import type { LyricLine, Lyrics, Track, Word } from '@/lib/types'
 
@@ -39,7 +39,23 @@ async function load(track: Track): Promise<Lyrics | null> {
   const online = useSettings.getState().onlineLyrics
   const own = track.id < 0 ? null : await api.lyrics(track.id)
   if (own || track.kind !== 'music' || (track.source !== 'spotify' && (track.source !== 'local' || !online))) return own
-  return api.findLyrics({ uri: track.uri, artist: primaryArtist(track.artist), title: track.title, album: track.album, seconds: track.durationMs / 1000, online })
+  return api.findLyrics({ uri: track.uri, artists: artistsOf(track), title: track.title, album: track.album, seconds: track.durationMs / 1000, online })
+}
+
+function request(track: Track) {
+  let p = cache.get(track.id)
+  if (!p) {
+    cache.set(track.id, (p = load(track)))
+    if (cache.size > 30) cache.delete(cache.keys().next().value!)
+    // Ein Netzfehler darf den Titel nicht für die ganze Sitzung ohne Text lassen.
+    p.catch(() => cache.delete(track.id))
+  }
+  return p
+}
+
+/** Holt den Text schon beim Titelstart, damit er beim Öffnen da ist. */
+export function warmLyrics(track: Track | undefined) {
+  if (track?.kind === 'music') request(track).catch(() => {})
 }
 
 export function useLyrics(track: Track | undefined): LyricState {
@@ -49,17 +65,9 @@ export function useLyrics(track: Track | undefined): LyricState {
     if (id === undefined || !track) return
     let gone = false
     const fetch = () => {
-      let p = cache.get(id)
-      if (!p) {
-        cache.set(id, (p = load(track)))
-        if (cache.size > 30) cache.delete(cache.keys().next().value!)
-      }
-      p.then(
+      request(track).then(
         (l) => !gone && setState({ id, value: l ? { status: 'ready', lyrics: l } : { status: 'none' } }),
-        () => {
-          cache.delete(id)
-          if (!gone) setState({ id, value: { status: 'error' } })
-        },
+        () => !gone && setState({ id, value: { status: 'error' } }),
       )
     }
     fetch()

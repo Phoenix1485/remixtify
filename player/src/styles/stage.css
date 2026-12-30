@@ -1,4 +1,10 @@
 .flyer { position: fixed; left: 0; top: 0; z-index: 50; overflow: hidden; contain: strict; pointer-events: none; box-shadow: 0 24px 70px rgb(0 0 0 / 0.3); will-change: transform; }
+.lyric-sync { position: absolute; top: 14px; right: 18px; z-index: 2; }
+.tap { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 18px; padding: 26px 8% 30px; text-align: center; }
+.tap-lines { overflow-y: auto; scrollbar-width: none; padding: 24vh 0; mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
+.tap-lines p { padding: 7px 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -0.02em; opacity: 0.5; transition: opacity 140ms, transform 140ms; }
+.tap-lines p[data-done='true'] { opacity: 0.28; }
+.tap-lines p[data-now='true'] { opacity: 1; transform: scale(1.12); }
 .cover-out { animation: cover-out 300ms var(--ease-glide) forwards; }
 .cover-in { animation: cover-in 300ms var(--ease-glide); }
 @keyframes cover-out { to { transform: scale(0.97); } }

@@ -9,10 +9,14 @@ use std::time::Duration;
 const SOURCE: &str = "LRCLIB";
 /// Weicht die Dauer stärker ab, ist es eine andere Fassung und die Zeitmarken passen nicht.
 const TOLERANCE: f64 = 3.0;
+/// Abstand zwischen zwei Anfragen, wie ihn die Datenbank erbittet.
+const PAUSE: Duration = Duration::from_millis(200);
 
 #[derive(Deserialize, Default, Debug)]
 #[serde(rename_all = "camelCase", default)]
 struct Record {
+    track_name: String,
+    artist_name: String,
     duration: f64,
     instrumental: bool,
     plain_lyrics: Option<String>,
@@ -21,7 +25,7 @@ struct Record {
 }
 
 pub struct Wanted<'a> {
-    pub artist: &'a str,
+    pub artists: &'a [String],
     pub title: &'a str,
     pub album: &'a str,
     pub seconds: f64,
@@ -29,7 +33,7 @@ pub struct Wanted<'a> {
 
 impl Wanted<'_> {
     fn key(&self) -> String {
-        format!("lrc:{}|{}|{}", self.artist.to_lowercase(), self.title.to_lowercase(), self.seconds.round())
+        format!("lrc:{}|{}|{}", self.artists.first().map_or(String::new(), |a| a.to_lowercase()), self.title.to_lowercase(), self.seconds.round())
     }
 }
 
@@ -50,29 +54,80 @@ pub fn find(db: &Db, w: &Wanted) -> Result<Option<Lyrics>, String> {
     Ok(found)
 }
 
+/// Fragt vom Genauen zum Ungefähren und hört auf, sobald ein Text mit passenden Zeitmarken da ist.
 fn fetch(base: &str, w: &Wanted) -> Result<Option<Lyrics>, String> {
     let secs = w.seconds.round().to_string();
-    let exact = get::<Record>(base, "get", &[("artist_name", w.artist), ("track_name", w.title), ("album_name", w.album), ("duration", &secs)])?;
-    if let Some(r) = &exact {
-        if r.instrumental {
-            return Ok(None);
-        }
-        if let Some(l) = convert(r, w.seconds).filter(|l| l.synced) {
-            return Ok(Some(l));
-        }
-    }
-    let list = get::<Vec<Record>>(base, "search", &[("artist_name", w.artist), ("track_name", plain_title(w.title))])?.unwrap_or_default();
-    let all: Vec<Lyrics> = exact.iter().chain(&list).filter(|r| !r.instrumental).filter_map(|r| convert(r, w.seconds)).collect();
-    if let Some(l) = all.iter().find(|l| l.word_synced).or_else(|| all.iter().find(|l| l.synced)).or_else(|| all.first()) {
-        return Ok(Some(l.clone()));
-    }
-    // Remixe fehlen oft. Der Text des Originals stimmt meist, seine Zeitmarken nicht.
-    let root = root_title(w.title);
-    if root == plain_title(w.title) {
+    let first = w.artists.first().map_or("", String::as_str);
+    let exact = get::<Record>(base, "get", &[("artist_name", first), ("track_name", w.title), ("album_name", w.album), ("duration", &secs)])?;
+    if exact.as_ref().is_some_and(|r| r.instrumental) {
         return Ok(None);
     }
-    let list = get::<Vec<Record>>(base, "search", &[("artist_name", w.artist), ("track_name", root)])?.unwrap_or_default();
-    Ok(list.iter().filter(|r| !r.instrumental).filter_map(|r| r.plain_lyrics.as_deref()).map(|s| lyrics::parse(s, "LRCLIB, andere Fassung")).find(|l| !l.lines.is_empty()))
+    let mut found: Vec<Record> = exact.into_iter().collect();
+    let (title, root) = (plain_title(w.title), root_title(w.title));
+    let (free, loose) = (format!("{title} {first}"), format!("{root} {first}"));
+    let mut asks: Vec<Vec<(&str, &str)>> = vec![vec![("artist_name", first), ("track_name", title)], vec![("track_name", title)], vec![("q", &free)]];
+    // Bei Remixen und Gemeinschaftstiteln steht oft ein anderer der Interpreten vorn.
+    asks.extend(w.artists.iter().skip(1).take(3).map(|a| vec![("artist_name", a.as_str()), ("track_name", root)]));
+    if root != title {
+        asks.push(vec![("track_name", root)]);
+        asks.push(vec![("q", &loose)]);
+    }
+    // Die Datenbank hält „ß“ und „ss“ für verschieden.
+    let other = other_spelling(root);
+    if let Some(o) = &other {
+        asks.push(vec![("track_name", o)]);
+    }
+    for ask in asks {
+        if let Some(l) = best(&found, w, true) {
+            return Ok(Some(l));
+        }
+        std::thread::sleep(PAUSE);
+        let list = get::<Vec<Record>>(base, "search", &ask)?.unwrap_or_default();
+        found.extend(list.into_iter().filter(|r| !r.instrumental && matches(r, w)));
+    }
+    Ok(best(&found, w, true).or_else(|| best(&found, w, false)))
+}
+
+/// Buchstaben und Ziffern ohne Akzente, damit „Weißer Hai“ und „WEISSER HAI“ gleich sind.
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        match c {
+            'ß' => out.push_str("ss"),
+            'æ' => out.push_str("ae"),
+            'ä' | 'à' | 'á' | 'â' | 'ã' | 'å' => out.push('a'),
+            'é' | 'è' | 'ê' | 'ë' => out.push('e'),
+            'í' | 'ì' | 'î' | 'ï' => out.push('i'),
+            'ö' | 'ó' | 'ò' | 'ô' | 'õ' | 'ø' => out.push('o'),
+            'ü' | 'ú' | 'ù' | 'û' => out.push('u'),
+            'ç' => out.push('c'),
+            'ñ' => out.push('n'),
+            c if c.is_alphanumeric() => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Der Titel muss vorkommen und mindestens ein Interpret übereinstimmen.
+fn matches(r: &Record, w: &Wanted) -> bool {
+    let (name, root, by) = (plain(&r.track_name), plain(root_title(w.title)), plain(&r.artist_name));
+    let known = |a: &String| {
+        let a = plain(a);
+        a.len() > 1 && by.len() > 1 && (by.contains(&a) || a.contains(&by))
+    };
+    !root.is_empty() && name.contains(&root) && w.artists.iter().any(known)
+}
+
+/// `timed` lässt nur Texte zu, deren Zeitmarken zur Dauer des Titels passen.
+fn best(found: &[Record], w: &Wanted, timed: bool) -> Option<Lyrics> {
+    let all: Vec<Lyrics> = found.iter().filter_map(|r| convert(r, w.seconds)).collect();
+    if timed {
+        return all.iter().find(|l| l.word_synced).or_else(|| all.iter().find(|l| l.synced)).cloned();
+    }
+    // Die gleiche Fassung geht vor, danach irgendeine andere mit demselben Text.
+    let same = found.iter().filter(|r| plain(&r.track_name) == plain(w.title)).find_map(|r| convert(r, w.seconds));
+    same.or_else(|| all.into_iter().next().map(|l| Lyrics { source: "LRCLIB, andere Fassung".into(), ..l }))
 }
 
 fn get<T: serde::de::DeserializeOwned>(base: &str, what: &str, query: &[(&str, &str)]) -> Result<Option<T>, String> {
@@ -102,6 +157,11 @@ fn plain_title(t: &str) -> &str {
 fn root_title(t: &str) -> &str {
     let cut = [" - ", " (", " ["].iter().filter_map(|m| t.find(m)).min();
     t[..cut.unwrap_or(t.len())].trim()
+}
+
+fn other_spelling(t: &str) -> Option<String> {
+    let low = t.to_lowercase();
+    if low.contains('ß') { Some(low.replace('ß', "ss")) } else { low.contains("ss").then(|| low.replace("ss", "ß")) }
 }
 
 fn convert(r: &Record, seconds: f64) -> Option<Lyrics> {
@@ -183,6 +243,36 @@ mod tests {
         let r = Record { duration: 180.0, synced_lyrics: Some("[00:01.00]Eins".into()), plain_lyrics: Some("Eins".into()), ..Default::default() };
         assert!(convert(&r, 181.5).unwrap().synced);
         assert!(!convert(&r, 200.0).unwrap().synced);
+    }
+
+    #[test]
+    fn spelling_and_order_of_artists_do_not_matter() {
+        let artists = ["LOCO ERNO".to_string(), "TekkSchuster".into()];
+        let w = Wanted { artists: &artists, title: "WEISSER HAI - Dr Donk Remix", album: "", seconds: 158.0 };
+        let r = |track: &str, by: &str| Record { track_name: track.into(), artist_name: by.into(), ..Default::default() };
+        assert!(matches(&r("Weißer Hai (TekkSchuster Remix)", "TekkSchuster"), &w));
+        assert!(matches(&r("Weisser Hai", "Loco Erno & Freunde"), &w));
+        assert!(!matches(&r("Weisser Hai", "Jemand anderes"), &w));
+        assert!(!matches(&r("Hai", "LOCO ERNO"), &w));
+    }
+
+    #[test]
+    fn right_length_wins_over_other_versions() {
+        let artists = ["A".to_string() + "bc"];
+        let w = Wanted { artists: &artists, title: "Lied - Remix", album: "", seconds: 100.0 };
+        let r = |track: &str, duration: f64| Record { track_name: track.into(), artist_name: "Abc".into(), duration, synced_lyrics: Some("[00:01.00]Zeile".into()), plain_lyrics: Some("Zeile".into()), ..Default::default() };
+        assert!(best(&[r("Lied", 200.0), r("Lied", 101.0)], &w, true).unwrap().synced);
+        let other = [r("Lied", 200.0)];
+        assert!(best(&other, &w, true).is_none());
+        let l = best(&other, &w, false).unwrap();
+        assert!(!l.synced && l.source.contains("andere Fassung"));
+    }
+
+    #[test]
+    fn both_spellings_are_asked() {
+        assert_eq!(other_spelling("WEISSER HAI").as_deref(), Some("weißer hai"));
+        assert_eq!(other_spelling("Edelweiß").as_deref(), Some("edelweiss"));
+        assert_eq!(other_spelling("Hai"), None);
     }
 
     #[test]

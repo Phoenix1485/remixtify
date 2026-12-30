@@ -1,4 +1,4 @@
-import { ArrowDownToLine, FileText } from 'lucide-react'
+import { ArrowDownToLine, FileText, Timer } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { clock } from '@/lib/clock'
 import { t } from '@/lib/i18n'
@@ -9,6 +9,7 @@ import { useDialog } from '@/state/actions'
 import { player } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { gapBefore, useActiveLine, useLyrics } from './lyrics'
+import { TapSync } from './TapSync'
 import { WordLine } from './WordLine'
 
 const HOLD = 5000
@@ -24,20 +25,22 @@ function Dots({ from, to }: { from: number; to: number }) {
 
 export function LyricsView({ track, shown }: { track: Track; shown: boolean }) {
   const state = useLyrics(track)
-  if (state.status === 'ready') return <Lines key={track.id} lyrics={state.lyrics} shown={shown} />
+  const [tapping, setTapping] = useState<number | null>(null)
+  if (state.status === 'ready' && !state.lyrics.synced && shown && tapping === track.id) return <TapSync track={track} lines={state.lyrics.lines} close={() => setTapping(null)} />
+  if (state.status === 'ready') return <Lines key={track.id} lyrics={state.lyrics} shown={shown} onSync={() => setTapping(track.id)} />
   if (state.status === 'loading') return <div className="grid h-full place-items-center"><div className="flex w-3/5 flex-col items-center gap-8">{[70, 90, 60].map((w) => <div key={w} className="skeleton h-8" style={{ width: `${w}%` }} />)}</div></div>
   return (
     <div className="grid h-full place-items-center p-8">
       <div className="max-w-sm text-center">
         <p className="h2">{state.status === 'none' ? t('Kein Text zu diesem Titel') : t('Der Text ließ sich nicht laden')}</p>
-        <p className="mt-2 text-soft">{track.source === 'demo' ? t('Dieses Demostück ist instrumental.') : track.source === 'spotify' ? t('Die freie Datenbank LRCLIB kennt ihn noch nicht. Du kannst eigenen Text einfügen.') : t('Lege eine LRC-Datei mit gleichem Namen neben die Musikdatei oder füge eigenen Text ein.')}</p>
+        <p className="mt-2 text-soft">{track.source === 'demo' ? t('Dieses Demostück ist instrumental.') : track.source === 'spotify' ? t('Er steht nicht in der Datenbank LRCLIB. Füge den Text ein, danach bringst du ihn mit der Leertaste zum Mitlaufen.') : t('Lege eine LRC-Datei mit gleichem Namen neben die Musikdatei oder füge eigenen Text ein.')}</p>
         <button type="button" className="btn press mt-5" onClick={() => useDialog.getState().open({ kind: 'lyrics', track })}><FileText size={16} aria-hidden /> {t('Text hinzufügen')}</button>
       </div>
     </div>
   )
 }
 
-function Lines({ lyrics, shown }: { lyrics: Lyrics; shown: boolean }) {
+function Lines({ lyrics, shown, onSync }: { lyrics: Lyrics; shown: boolean; onSync: () => void }) {
   const { lyricsFx, lyricsSize, lyricsTranslation } = useSettings()
   const active = useActiveLine(lyrics)
   const box = useRef<HTMLDivElement>(null)
@@ -150,6 +153,7 @@ function Lines({ lyrics, shown }: { lyrics: Lyrics; shown: boolean }) {
       <button type="button" className="btn btn-small press lyric-back" data-show={free} inert={!free} onClick={() => { clearTimeout(release.current); setFree(false) }}>
         <ArrowDownToLine size={15} aria-hidden /> {t('Zur aktuellen Zeile')}
       </button>
+      {!synced && <button type="button" className="btn btn-small press lyric-sync" onClick={onSync}><Timer size={15} aria-hidden /> {t('Zum Mitlaufen bringen')}</button>}
       <p className="lyric-source">{lyrics.source}{!synced && ` · ${t('ohne Zeitmarken')}`}</p>
     </div>
   )
