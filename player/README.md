@@ -40,7 +40,7 @@ npm run bench        # misst Start, Speicher, CPU, GPU und Bildzeiten
 
 **Wiedergabe** · Eine Sitzung für alle Fenster, Warteschlange mit eigenen Eintrags-IDs, Shuffle, Wiederholung, lückenlose Übergänge, Endlos-Wiedergabe mit ähnlichen Titeln, Weiterspielen im Infobereich, globale Tasten, Sleep-Timer mit Ausblendung, Tempo für Gesprochenes, Ausgabegerät, Medientasten des Systems, Mini-Player, Vollbild.
 
-**Klang** · Equalizer Basic (6 Bänder) und Pro (8 Bänder mit Frequenz, Verstärkung, Güte), Spektrum, eigene Presets, Vorverstärker, Limiter, vier Effekte, Lautheitsangleichung, Crossfade, Beatmatching, Übergangseditor mit elf Voreinstellungen und Vorschau, DJ-Mix nach Tempo und Tonart, Erkennung von Tempo und Tonart.
+**Klang** · Equalizer Basic (6 Bänder) und Pro (8 Bänder mit Frequenz, Verstärkung, Güte), Spektrum, eigene Presets, Vorverstärker, Limiter, fünf Effekte, 22 Presets, Lautheitsangleichung, Crossfade, Beatmatching, Übergangseditor mit elf Voreinstellungen und Vorschau, DJ-Mix nach Tempo und Tonart, Erkennung von Tempo und Tonart.
 
 **Darstellung** · 30 Player-Designs, 14 Kinomodi, wortgenaue Texte mit 32 Kombinationen, Farben aus dem Cover, Design-Editor, Themes als JSON, DJ-Modus im Takt der Musik, Player unten oder rechts, Modi Liquid Glass, Classic, OLED Schwarz und Performance, Deutsch und Englisch.
 

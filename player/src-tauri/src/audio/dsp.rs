@@ -160,6 +160,8 @@ pub enum Effect {
     Tape,
     /// Leise Stellen anheben, laute zurücknehmen.
     Night,
+    /// Druck, harter Kick und Breite wie vor einer großen Anlage.
+    Festival,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -175,6 +177,8 @@ pub struct AudioSettings {
     pub crossfade: f64,
     pub beatmatch: bool,
     pub mono: bool,
+    /// Die Kurve wirkt über Equalizer APO am ganzen PC. Der eigene Equalizer ruht dann, sonst gälte sie doppelt.
+    pub external: bool,
 }
 
 impl Default for AudioSettings {
@@ -190,6 +194,7 @@ impl Default for AudioSettings {
             crossfade: 0.0,
             beatmatch: true,
             mono: false,
+            external: false,
         }
     }
 }
@@ -240,6 +245,54 @@ impl Reverb {
             *at = (*at + 1) % buf.len();
         }
         [l * 1.8, r * 1.8]
+    }
+}
+
+/// Teilt bei 120 Hz. Unten: mono, mehr Anschlag, warme Obertöne. Oben: breiter, dichter und etwas Weite.
+/// Der Raum bekommt keinen Bass, sonst verschwimmt der Kick.
+struct Festival {
+    low: [Biquad; 2],
+    air: Biquad,
+    fast: f32,
+    slow: f32,
+    /// Anstieg und Abfall der schnellen, danach der langsamen Hüllkurve.
+    pace: [f32; 4],
+}
+
+impl Festival {
+    fn new(rate: f64) -> Self {
+        let mut low = [Biquad::default(); 2];
+        low.iter_mut().for_each(|b| b.c = Coef::lowpass(120.0, 0.707, rate));
+        let air = Biquad { c: Coef::highpass(320.0, 0.707, rate), ..Default::default() };
+        let pace = [0.001, 0.045, 0.03, 0.16].map(|s: f64| (1.0 - (-1.0 / (s * rate)).exp()) as f32);
+        Self { low, air, fast: 0.0, slow: 0.0, pace }
+    }
+
+    fn run(&mut self, x: Frame, m: f32, room: &mut Reverb) -> Frame {
+        let once = self.low[0].run(x);
+        let low = self.low[1].run(once);
+        // Als Rest gebildet, dadurch ergibt Stärke 0 genau das Original.
+        let high = [x[0] - low[0], x[1] - low[1]];
+
+        let sub = (low[0] + low[1]) * 0.5;
+        let level = sub.abs();
+        let toward = |env: f32, up: f32, down: f32| env + (level - env) * if level > env { up } else { down };
+        self.fast = toward(self.fast, self.pace[0], self.pace[1]);
+        self.slow = toward(self.slow, self.pace[2], self.pace[3]);
+        // Nur der Anschlag wird lauter, ein stehender Bass nicht.
+        let punch = (self.fast / (self.slow + 0.02) - 1.0).clamp(0.0, 1.4);
+        let gain = 1.0 + m * (0.18 + 0.45 * punch);
+        let heavy = |v: f32| {
+            let v = v * gain;
+            v + ((v * 2.0).tanh() * 0.62 - v) * 0.5 * m
+        };
+        let kick = |v: f32| heavy(v + (sub - v) * m);
+
+        let (mid, side) = ((high[0] + high[1]) * 0.5, (high[0] - high[1]) * 0.5 * (1.0 + m * 0.4));
+        let dense = |v: f32| v + ((v * 1.6).tanh() * 0.78 - v) * 0.45 * m;
+        let far = self.air.run(x);
+        let w = room.run(far[0] + far[1]);
+        [kick(low[0]) + dense(mid + side) + w[0] * 0.16 * m, kick(low[1]) + dense(mid - side) + w[1] * 0.16 * m]
     }
 }
 
@@ -294,6 +347,7 @@ pub struct Master {
     active_effect: Effect,
     reverb: Reverb,
     tape: [Biquad; 2],
+    festival: Festival,
     env: f32,
     limiter: Limiter,
 }
@@ -316,6 +370,7 @@ impl Master {
             active_effect: Effect::None,
             reverb: Reverb::new(rate),
             tape,
+            festival: Festival::new(rate),
             env: 0.0,
             limiter: Limiter::new(rate),
         }
@@ -323,6 +378,7 @@ impl Master {
 
     pub fn apply(&mut self, s: &AudioSettings) {
         self.settings = s.clone();
+        self.settings.eq_enabled = s.eq_enabled && !s.external;
         self.settings.bands.truncate(MAX_BANDS);
         let bands = &self.settings.bands;
         while self.current.len() < bands.len() {
@@ -331,7 +387,7 @@ impl Master {
             self.current.push(b);
             self.filters.push(Biquad::default());
         }
-        let boost = if s.eq_enabled && s.auto_preamp { peak_gain(bands, self.rate) } else { 0.0 };
+        let boost = if self.settings.eq_enabled && s.auto_preamp { peak_gain(bands, self.rate) } else { 0.0 };
         self.preamp_target = 10f32.powf(-boost as f32 / 20.0);
     }
 
@@ -401,6 +457,7 @@ impl Master {
                 let sat = |v: f32| (v * 1.6).tanh() / 1.25;
                 [x[0] + (sat(y[0]) - x[0]) * m, x[1] + (sat(y[1]) - x[1]) * m]
             }
+            Effect::Festival => self.festival.run(x, m, &mut self.reverb),
             Effect::Night => {
                 let level = x[0].abs().max(x[1].abs());
                 let k = if level > self.env { 0.01 } else { 0.00015 };
@@ -454,6 +511,16 @@ mod tests {
     }
 
     #[test]
+    fn curve_rests_while_the_whole_pc_uses_it() {
+        let mut m = Master::new(48000.0);
+        m.apply(&AudioSettings { eq_enabled: true, external: true, limiter: false, bands: vec![band(55.0, 6.0, BandKind::LowShelf)], ..Default::default() });
+        let dry = beat(48000.0);
+        let mut s = dry.clone();
+        m.run(&mut s);
+        assert!(dry.iter().zip(&s).all(|(a, b)| (a[1] - b[1]).abs() < 1e-6));
+    }
+
+    #[test]
     fn limiter_never_exceeds_ceiling() {
         let mut m = Master::new(48000.0);
         m.apply(&AudioSettings::default());
@@ -468,9 +535,42 @@ mod tests {
         assert!(peak <= CEILING + 1e-4, "{peak}");
     }
 
+    /// Vier Kicks je Sekunde bei 55 Hz, dazu ein ruhiger Ton in den Höhen, der nur links liegt.
+    fn beat(rate: f64) -> Vec<Frame> {
+        (0..(rate * 3.0) as usize)
+            .map(|i| {
+                let t = i as f64 / rate;
+                let kick = (2.0 * PI * 55.0 * t).sin() * (-(t % 0.25) * 18.0).exp() * 0.5;
+                [(kick + (2.0 * PI * 3000.0 * t).sin() * 0.1) as f32, kick as f32]
+            })
+            .collect()
+    }
+
+    fn through(effect: Effect, amount: f32) -> Vec<Frame> {
+        let mut m = Master::new(48000.0);
+        m.apply(&AudioSettings { effect, effect_amount: amount, limiter: false, ..Default::default() });
+        let mut s = beat(48000.0);
+        m.run(&mut s);
+        s.split_off(48000)
+    }
+
+    #[test]
+    fn festival_hits_harder_without_clipping() {
+        let (dry, same, wet) = (through(Effect::None, 0.0), through(Effect::Festival, 0.0), through(Effect::Festival, 1.0));
+        assert!(dry.iter().zip(&same).all(|(a, b)| (a[0] - b[0]).abs() < 1e-4), "Stärke 0 verändert den Ton");
+        // Anschlag: die ersten 30 ms jedes Kicks. Ausklang: der Rest.
+        let energy = |s: &[Frame], hit: bool| {
+            let part = s.iter().enumerate().filter(|(i, _)| (i % 12000 < 1440) == hit).map(|(_, f)| (f[1] * f[1]) as f64);
+            part.sum::<f64>().sqrt()
+        };
+        let (hit, tail) = (energy(&wet, true) / energy(&dry, true), energy(&wet, false) / energy(&dry, false));
+        assert!(hit > 1.12 && hit > tail, "Anschlag {hit:.2}, Ausklang {tail:.2}");
+        assert!(wet.iter().flatten().all(|v| v.abs() < 1.0));
+    }
+
     #[test]
     fn effects_stay_finite() {
-        for e in [Effect::Hall, Effect::Wide, Effect::Tape, Effect::Night] {
+        for e in [Effect::Hall, Effect::Wide, Effect::Tape, Effect::Night, Effect::Festival] {
             let mut m = Master::new(48000.0);
             m.apply(&AudioSettings { effect: e, effect_amount: 1.0, ..Default::default() });
             let mut s: Vec<Frame> = (0..48000).map(|i| [(i as f32 * 0.03).sin() * 0.7; 2]).collect();

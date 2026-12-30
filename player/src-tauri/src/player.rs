@@ -115,7 +115,9 @@ fn beat(t: &Track) -> Beat {
 impl Player {
     pub fn new(db: Arc<Db>, episodes_dir: PathBuf, emit: Emit) -> Arc<Self> {
         let read = |k: &str| db.get(k).ok().flatten();
-        let settings: AudioSettings = read("audio").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let mut settings: AudioSettings = read("audio").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        // Wurde Equalizer APO entfernt, übernimmt wieder der eigene.
+        settings.external &= crate::apo::status().found;
         let volume: f32 = read("volume").and_then(|s| s.parse().ok()).unwrap_or(0.7);
         let session: Session = read("session").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let device = read("device").filter(|s| !s.is_empty());

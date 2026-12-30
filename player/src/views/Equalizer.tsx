@@ -2,19 +2,30 @@ import { MonitorSpeaker, Plus, Trash2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { IconButton, Segment, Select, Slider, Switch } from '@/components/ui'
 import { api, message } from '@/lib/api'
-import { basic, EQ_PRESETS, freqAt, mixBands, preamp, PRO_DEFAULT, response, xOf } from '@/lib/eq'
+import { basic, EQ_PRESETS, freqAt, mixBands, preamp, presetBands, PRO_DEFAULT, response, xOf } from '@/lib/eq'
 import { number } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { levels, useLevels } from '@/lib/levels'
 import { clamp, isReduced } from '@/lib/motion'
 import { ticker } from '@/lib/ticker'
 import type { AudioSettings, Band, Effect } from '@/lib/types'
+import { saveText } from '@/shell/import'
+import { useLibrary } from '@/state/library'
 import { audioBusy, useSession } from '@/state/session'
 import { useSettings } from '@/state/settings'
 import { toast } from '@/state/toast'
 
 const hz = (f: number) => (f >= 1000 ? `${number(f / 1000, 1)}k` : String(Math.round(f)))
 const db = (g: number) => `${g > 0 ? '+' : g < 0 ? '−' : ''}${number(Math.abs(g), 1)}`
+
+let later: ReturnType<typeof setTimeout> | undefined
+/** Equalizer APO liest die Datei bei jeder Änderung neu ein. Beim Ziehen genügt deshalb der Stand danach. */
+function shareSoon() {
+  clearTimeout(later)
+  later = setTimeout(() => {
+    queue = queue.then(() => api.setApo(true).catch((e) => void toast({ text: t(message(e)), tone: 'error' })))
+  }, 300)
+}
 
 let queue: Promise<void> = Promise.resolve()
 let pending: AudioSettings | null = null
@@ -32,6 +43,7 @@ function push(a: AudioSettings) {
     }
     audioBusy.current = false
   })
+  if (a.external) shareSoon()
 }
 
 export function setAudio(patch: Partial<AudioSettings>) {
@@ -42,11 +54,55 @@ export function setAudio(patch: Partial<AudioSettings>) {
   push(next)
 }
 
+/** Schalter für Equalizer APO. Ohne das Programm bleibt der Weg über eine Datei. */
+function WholePc({ on }: { on: boolean }) {
+  const [found, setFound] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const look = () => void api.apoStatus().then((s) => setFound(s.found), () => setFound(false))
+    look()
+    // Nach der Installation kommt der Nutzer hierher zurück.
+    window.addEventListener('app-focus', look)
+    return () => window.removeEventListener('app-focus', look)
+  }, [])
+  const oops = (e: unknown) => void toast({ text: t(message(e)), tone: 'error' })
+  const change = async (next: boolean) => {
+    setBusy(true)
+    clearTimeout(later)
+    try {
+      await queue
+      await api.setApo(next)
+    } catch (e) {
+      oops(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const store = async () => {
+    await queue
+    if (await saveText(await api.apoText(), 'remixtify-equalizer.txt', 'txt')) toast({ text: t('Kurve gespeichert') })
+  }
+  const text = on ? t('Aktiv. Jede Änderung gilt sofort für den ganzen PC, auch für Spotify. Der Equalizer in Remixtify pausiert so lange, Effekte bleiben bei lokaler Musik.')
+    : found ? t('Übergibt die Kurve an Equalizer APO. Sie wirkt dann auf jeden Ton des PCs, auch auf Spotify.')
+    : t('Mit dem kostenlosen Programm Equalizer APO wirkt deine Kurve auch auf Spotify. Installiere es und wähle dabei dein Ausgabegerät aus.')
+  return (
+    <div className="setting" data-setting={t('Für den ganzen PC')}>
+      <span><span className="block font-semibold">{t('Für den ganzen PC')}</span><span className="sub block max-w-[52ch]">{text}</span></span>
+      <span className="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" className="btn btn-small press" onClick={() => void store().catch(oops)}>{t('Als Datei speichern')}</button>
+        {found || on ? <Switch label={t('Für den ganzen PC')} checked={on} disabled={busy} onChange={(v) => void change(v)} /> : <button type="button" className="btn btn-small press" onClick={() => void api.openLink('https://sourceforge.net/projects/equalizerapo/').catch(oops)}>{t('Equalizer APO holen')}</button>}
+      </span>
+    </div>
+  )
+}
+
 export function Equalizer() {
   const audio = useSession((s) => s.audio)
   const device = useSession((s) => s.deviceName)
   const playing = useSession((s) => s.playing)
   const { bandMode, eqPreset, eqCustom, set } = useSettings()
+  const foreign = useSession((s) => s.foreign !== null)
+  const local = useLibrary((s) => s.tracks.length > 0)
   const [view, setView] = useState<'response' | 'spectrum'>('spectrum')
   const [active, setActive] = useState<number | null>(null)
   const [undo, setUndo] = useState<{ bands: Band[]; preset: string; mode: 'basic' | 'pro' }[]>([])
@@ -121,7 +177,7 @@ export function Equalizer() {
     if (own) {
       set({ bandMode: own.pro ? 'pro' : 'basic' })
       glide(own.bands, id)
-    } else glide(pro ? PRO_DEFAULT.map((b) => ({ ...b, gain: Math.round(response(basic(EQ_PRESETS.find((p) => p.id === id)!.gains), b.freq) * 2) / 2 })) : basic(EQ_PRESETS.find((p) => p.id === id)!.gains), id)
+    } else glide(presetBands(id, bandMode), id)
   }
   const change = (i: number, patch: Partial<Band>) => apply(bands.map((b, k) => (k === i ? { ...b, ...patch, gain: clamp(patch.gain ?? b.gain, -range, range) } : b)), 'own')
   const start = (e: PointerEvent, i: number) => {
@@ -160,9 +216,11 @@ export function Equalizer() {
   }).join('')
   const pre = audio.autoPreamp && audio.eqEnabled ? preamp(bands) : 0
   const sel = active !== null ? bands[active] : null
-  const names = [...EQ_PRESETS.map((p) => ({ value: p.id, label: t(p.name) })), ...eqCustom.map((p) => ({ value: `c:${p.name}`, label: p.name })), ...(eqPreset === 'own' ? [{ value: 'own', label: t('Eigene Einstellung') }] : [])]
+  const names = [...EQ_PRESETS.map((p) => ({ value: p.id, label: t(p.name), group: p.hard ? t('Techno, Hard und House') : t('Allgemein') })), ...eqCustom.map((p) => ({ value: `c:${p.name}`, label: p.name, group: t('Eigene') })), ...(eqPreset === 'own' ? [{ value: 'own', label: t('Eigene Einstellung') }] : [])]
 
   return (
+    <>
+    {(foreign || !local) && !audio.external && <p className="sheet !py-3" role="note">{t('Equalizer und Effekte wirken nur auf lokale Musik. Den Ton von Spotify erreicht die Kurve nur über „Für den ganzen PC“ weiter unten.')}</p>}
     <div className="sheet !py-5">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="h2">{t('Equalizer')}</h3>
@@ -239,12 +297,14 @@ export function Equalizer() {
       <div className="mt-2">
         <div className="setting"><span className="flex items-center gap-3"><span className="font-semibold">{t('Automatischer Vorverstärker')}</span><span className="text-soft tnum">{db(Math.round(pre * 10) / 10)} dB</span></span><Switch label={t('Automatischer Vorverstärker')} checked={audio.autoPreamp} onChange={(v) => setAudio({ autoPreamp: v })} /></div>
         <div className="setting"><span><span className="block font-semibold">{t('Limiter')}</span><span className="sub">{t('Fängt Spitzen ab, bevor sie verzerren.')}</span></span><Switch label={t('Limiter')} checked={audio.limiter} onChange={(v) => setAudio({ limiter: v })} /></div>
+        <WholePc on={audio.external} />
         <div className="setting">
-          <span><span className="block font-semibold">{t('Effekt')}</span><span className="sub">{t({ none: 'Kein Effekt aktiv', hall: 'Weicher Raum mit Nachklang', wide: 'Breitere Stereobasis', tape: 'Begrenzter Frequenzgang, leichte Sättigung', night: 'Leises lauter, Lautes leiser' }[audio.effect])}</span></span>
-          <Select<Effect> className="!w-[170px]" label={t('Effekt')} value={audio.effect} onChange={(effect) => setAudio({ effect })} options={[{ value: 'none', label: t('Ohne') }, { value: 'hall', label: t('Raum') }, { value: 'wide', label: t('Weite') }, { value: 'tape', label: t('Kassette') }, { value: 'night', label: t('Nachtmodus') }]} />
+          <span><span className="block font-semibold">{t('Effekt')}</span><span className="sub">{t({ none: 'Kein Effekt aktiv', hall: 'Weicher Raum mit Nachklang', wide: 'Breitere Stereobasis', tape: 'Begrenzter Frequenzgang, leichte Sättigung', night: 'Leises lauter, Lautes leiser', festival: 'Druck im Bass, harter Kick, breite Anlage' }[audio.effect])}</span></span>
+          <Select<Effect> className="!w-[170px]" label={t('Effekt')} value={audio.effect} onChange={(effect) => setAudio({ effect })} options={[{ value: 'none', label: t('Ohne') }, { value: 'festival', label: t('Festival') }, { value: 'hall', label: t('Raum') }, { value: 'wide', label: t('Weite') }, { value: 'tape', label: t('Kassette') }, { value: 'night', label: t('Nachtmodus') }]} />
         </div>
         {audio.effect !== 'none' && <div className="setting"><span className="font-semibold">{t('Stärke')}</span><span className="w-[170px]"><Slider label={t('Stärke des Effekts')} value={audio.effectAmount} min={0} max={1} step={0.01} text={`${Math.round(audio.effectAmount * 100)} %`} onChange={(v) => setAudio({ effectAmount: v })} /></span></div>}
       </div>
     </div>
+    </>
   )
 }

@@ -502,9 +502,9 @@ pub fn save_settings(w: tauri::WebviewWindow, app: S, settings: Value) -> R<()> 
 
 #[tauri::command(async)]
 pub fn write_file(path: String, contents: String) -> R<()> {
-    let ok = Path::new(&path).extension().is_some_and(|e| ["json", "lrc", "m3u8"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let ok = Path::new(&path).extension().is_some_and(|e| ["json", "lrc", "m3u8", "txt"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     if !ok {
-        return Err("Nur JSON, LRC und M3U8 lassen sich exportieren".into());
+        return Err("Nur JSON, LRC, M3U8 und TXT lassen sich exportieren".into());
     }
     std::fs::write(path, contents).map_err(|e| format!("Speichern fehlgeschlagen: {e}"))
 }
@@ -552,7 +552,9 @@ pub fn import_backup(h: AppHandle, app: S, path: String) -> R<Value> {
         app.player.apply_options(&b.settings);
         let _ = h.emit("settings", json!({ "from": "backup", "settings": b.settings }));
     }
-    if let Ok(audio) = serde_json::from_value::<AudioSettings>(b.audio.clone()) {
+    if let Ok(mut audio) = serde_json::from_value::<AudioSettings>(b.audio.clone()) {
+        // Ob die Kurve am ganzen PC gilt, entscheidet dieser PC und nicht die Sicherung.
+        audio.external = app.player.audio_settings().external;
         app.player.set_audio_settings(audio);
     }
     changed(&h);
@@ -767,6 +769,38 @@ pub async fn check_update(h: AppHandle) {
 #[tauri::command(async)]
 pub fn install_update(h: AppHandle) -> R<()> {
     crate::update::install(&h)
+}
+
+#[tauri::command(async)]
+pub fn apo_status() -> crate::apo::Status {
+    crate::apo::status()
+}
+
+#[tauri::command(async)]
+pub fn apo_text(app: S) -> String {
+    crate::apo::text(&app.player.audio_settings())
+}
+
+/// Überträgt die aktuelle Kurve an Equalizer APO oder nimmt sie dort zurück.
+#[tauri::command(async)]
+pub fn set_apo(app: S, on: bool) -> R<()> {
+    let mut s = app.player.audio_settings();
+    crate::apo::set(&s, on)?;
+    if s.external != on {
+        s.external = on;
+        app.player.set_audio_settings(s);
+    }
+    Ok(())
+}
+
+/// Versionen für eine Fehlermeldung, ohne Namen und ohne Titel.
+#[tauri::command(async)]
+pub fn system_info(h: AppHandle) -> Value {
+    json!({
+        "app": h.package_info().version.to_string(),
+        "os": format!("{} ({})", sysinfo::System::long_os_version().unwrap_or_default(), sysinfo::System::kernel_version().unwrap_or_default()),
+        "webview": tauri::webview_version().unwrap_or_else(|e| e.to_string()),
+    })
 }
 
 #[tauri::command]

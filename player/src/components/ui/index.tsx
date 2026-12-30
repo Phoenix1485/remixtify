@@ -2,7 +2,7 @@ import { clsx } from 'clsx'
 import { Check, ChevronDown } from 'lucide-react'
 import { motion } from 'motion/react'
 import { Dialog as D, DropdownMenu as M, Select as Sel, Slider as Sl, Switch as Sw, Tooltip as Tip } from 'radix-ui'
-import { forwardRef, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, Fragment, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { t } from '@/lib/i18n'
 import { spring } from '@/lib/motion'
 
@@ -97,7 +97,8 @@ export function Chips<T extends string>({ value, options, onChange, label, clear
   )
 }
 
-export function Select<T extends string>({ value, options, onChange, label, className }: { value: T; options: readonly Option<T>[]; onChange: (v: T) => void; label: string; className?: string }) {
+/** Aufeinanderfolgende Optionen mit gleicher `group` stehen unter einer gemeinsamen Überschrift. */
+export function Select<T extends string>({ value, options, onChange, label, className }: { value: T; options: readonly (Option<T> & { group?: string })[]; onChange: (v: T) => void; label: string; className?: string }) {
   return (
     <Sel.Root value={value} onValueChange={(v) => onChange(v as T)}>
       <Sel.Trigger aria-label={label} className={clsx('field press inline-flex items-center justify-between gap-3 font-semibold', className)}>
@@ -107,13 +108,16 @@ export function Select<T extends string>({ value, options, onChange, label, clas
       <Sel.Portal>
         <Sel.Content className="menu" position="popper" sideOffset={6} collisionPadding={12}>
           <Sel.Viewport>
-            {options.map((o) => (
-              <Sel.Item key={o.value} value={o.value} className="menu-item">
+            {options.map((o, i) => (
+              <Fragment key={o.value}>
+              {o.group && o.group !== options[i - 1]?.group && <Sel.Group><Sel.Label className="menu-label">{o.group}</Sel.Label></Sel.Group>}
+              <Sel.Item value={o.value} className="menu-item">
                 <span className="w-4">
                   <Sel.ItemIndicator><Check size={15} aria-hidden /></Sel.ItemIndicator>
                 </span>
                 <Sel.ItemText>{o.label}</Sel.ItemText>
               </Sel.Item>
+              </Fragment>
             ))}
           </Sel.Viewport>
         </Sel.Content>

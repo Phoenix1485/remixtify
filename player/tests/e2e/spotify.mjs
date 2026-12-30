@@ -85,7 +85,7 @@ const SDK = `(() => {
   const track = (u) => ({ uri: u, name: 'Lied ' + u.split(':t').pop(), duration_ms: 200000, artists: [{ name: 'Nordlicht', uri: 'spotify:artist:r1' }], album: { name: 'Tiefdruck', uri: 'spotify:album:a1', images: [{ url: 'COVER', width: 640 }] } })
   const emit = () => on.player_state_changed?.({ paused: !playing, position: position(), duration: 200000, shuffle: false, repeat_mode: 0, context: { uri: context }, track_window: { current_track: track(uri), next_tracks: [track('spotify:track:t9')], previous_tracks: [track('spotify:track:t8')] } })
   const set = (p) => { at(position()); playing = p; emit() }
-  window.__sdk = { position, playing: () => playing, volume: () => volume, start: (b) => { uri = b?.offset?.uri ?? b?.uris?.[0] ?? 'spotify:track:t1'; context = b?.context_uri ?? null; at(0); playing = true; emit() } }
+  window.__sdk = { position, playing: () => playing, volume: () => volume, fail: () => { on.playback_error?.({ message: 'Failed to decode' }); uri = 'spotify:track:t' + (Number(uri.split(':t').pop()) + 1); at(0); playing = true; emit() }, uri: () => uri, start: (b) => { uri = b?.offset?.uri ?? b?.uris?.[0] ?? 'spotify:track:t1'; context = b?.context_uri ?? null; at(0); playing = true; emit() } }
   window.Spotify = { Player: class {
     constructor(o) { this.o = o; volume = o.volume }
     addListener(n, f) { on[n] = f }

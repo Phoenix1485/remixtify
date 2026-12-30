@@ -1,3 +1,4 @@
+pub mod apo;
 pub mod audio;
 pub mod backup;
 pub mod commands;
@@ -274,7 +275,7 @@ pub fn run() {
             commands::find_lyrics, commands::set_own_lyrics, commands::spotify_control, commands::open_link, commands::reveal_file,
             commands::update_phase, commands::check_update, commands::install_update,
             commands::set_playlist_rules, commands::cover_from_file, commands::write_tags, commands::write_image,
-            commands::export_backup, commands::import_backup, commands::quit, commands::hide_window, commands::act, commands::set_shortcuts,
+            commands::export_backup, commands::import_backup, commands::system_info, commands::apo_status, commands::apo_text, commands::set_apo, commands::quit, commands::hide_window, commands::act, commands::set_shortcuts,
             commands::scrobble_connect, commands::scrobble_disconnect, commands::remote_status, commands::set_remote,
         ])
         .run(tauri::generate_context!())

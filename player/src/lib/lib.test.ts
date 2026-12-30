@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { contrast, PRESETS as PALETTES, readable } from './color'
-import { bandResponse, basic, EQ_PRESETS, freqAt, mixBands, preamp, response, xOf } from './eq'
+import { bandResponse, basic, EQ_PRESETS, freqAt, mixBands, preamp, presetBands, response, xOf } from './eq'
 import { clockTime, dayLabel } from './format'
 import { barSeconds, bassGains, gains, snap, syncRatio } from './mix'
 import { bezier, curve } from './motion'
@@ -40,6 +40,15 @@ describe('Equalizer', () => {
     expect(Math.abs(bandResponse({ freq: 1000, gain: 5, q: 1, kind: 'peak' }, 40))).toBeLessThan(0.2)
   })
   it('gleicht Anhebungen im Vorverstärker aus', () => {
+    // Kein Preset verlässt den Bereich der Regler, sonst stünde ein Knopf außerhalb der Fläche.
+    for (const p of EQ_PRESETS) {
+      expect(p.gains, p.id).toHaveLength(6)
+      expect(p.gains.every((g) => Math.abs(g) <= 6), p.id).toBe(true)
+      const b = presetBands(p.id, 'pro')
+      expect(b, p.id).toHaveLength(8)
+      expect(b.every((x, i) => Math.abs(x.gain) <= 12 && (!i || x.freq > b[i - 1]!.freq)), p.id).toBe(true)
+    }
+    expect(new Set(EQ_PRESETS.map((p) => p.id)).size).toBe(EQ_PRESETS.length)
     const bass = basic(EQ_PRESETS.find((p) => p.id === 'bass')!.gains)
     expect(bass.map((b) => b.gain)).toEqual([5, 4, 3, 1, 0, 0])
     expect(preamp(bass)).toBeLessThan(-5)

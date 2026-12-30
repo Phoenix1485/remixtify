@@ -10,9 +10,10 @@ import { player } from '@/state/session'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
 import { Buttons, Problem, useSubmit } from './form'
+import { StuckForm } from './Stuck'
 import { CloseForm, RemoteForm, SmartForm, TagForm } from './ListDialogs'
 
-const TITLES = { playlist: 'Neue Playlist', feed: 'Podcast abonnieren', lyrics: 'Songtext', timer: 'Sleep-Timer', update: 'Update installieren', bookmark: 'Lesezeichen setzen', remote: 'Neue Playlist bei Spotify', smart: 'Intelligente Playlist', tags: 'Tags bearbeiten', close: 'Soll die Musik weiterlaufen?' } as const
+const TITLES = { playlist: 'Neue Playlist', feed: 'Podcast abonnieren', lyrics: 'Songtext', timer: 'Sleep-Timer', update: 'Update installieren', bookmark: 'Lesezeichen setzen', remote: 'Neue Playlist bei Spotify', smart: 'Intelligente Playlist', tags: 'Tags bearbeiten', close: 'Soll die Musik weiterlaufen?', stuck: 'Spotify bricht auf diesem PC ab' } as const
 
 export function Dialogs() {
   const { state, open } = useDialog()
@@ -26,6 +27,7 @@ export function Dialogs() {
     remote: t('Sie erscheint auch in Spotify und ist zuerst privat.'), smart: t('Der Inhalt folgt aus Regeln und bleibt von selbst aktuell.'),
     tags: shown.kind === 'tags' ? (shown.tracks.length === 1 ? undefined : t('{n}. Leere Felder mit „Verschieden“ bleiben, wie sie sind.', { n: count(shown.tracks.length, 'Titel', 'Titel') })) : undefined,
     close: t('Remixtify bleibt dann im Infobereich neben der Uhr. Ein Klick auf das Symbol öffnet das Fenster wieder.'),
+    stuck: t('Mehrere Titel hintereinander ließen sich nicht abspielen. Damit Spotify nicht weiterspringt, ist die Wiedergabe angehalten.'),
     playlist: undefined, feed: t('Füge die Adresse des RSS-Feeds ein. Folgen werden erst beim Abspielen geladen.'), lyrics: undefined, timer: t('Die Musik blendet in den letzten zehn Sekunden aus.'), update: shown.kind === 'update' ? t('Version {x} ist geladen und geprüft. Remixtify schließt sich, installiert sie und öffnet sich wieder. Bibliothek und Einstellungen bleiben.', { x: shown.version }) : undefined, bookmark: shown.kind === 'bookmark' ? `${shown.track.title}, ${clockTime(shown.at)}` : undefined,
   }[shown.kind]
   return (
@@ -33,6 +35,7 @@ export function Dialogs() {
       {shown.kind === 'remote' && <RemoteForm tracks={shown.tracks} close={close} />}
       {shown.kind === 'smart' && <SmartForm key={shown.playlist?.id ?? 'new'} playlist={shown.playlist} close={close} />}
       {shown.kind === 'tags' && <TagForm key={shown.tracks.map((x) => x.id).join()} tracks={shown.tracks} close={close} />}
+      {shown.kind === 'stuck' && <StuckForm close={close} />}
       {shown.kind === 'close' && <CloseForm close={close} />}
       {shown.kind === 'playlist' && <PlaylistForm key={shown.playlist?.id ?? 'new'} playlist={shown.playlist} tracks={shown.tracks} close={close} />}
       {shown.kind === 'feed' && <FeedForm close={close} />}

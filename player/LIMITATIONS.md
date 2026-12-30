@@ -14,6 +14,8 @@
 - DJ-Mix, Endlos-Wiedergabe, intelligente Playlists und die Meldung an ListenBrainz gelten nur für lokale Musik.
 - Lokale Titel und Spotify stehen in einer Bibliothek, spielen aber nie in einer gemeinsamen Warteschlange. Lieblingssongs haben deshalb einen Umschalter.
 
+- „Für den ganzen PC“ braucht Equalizer APO und überträgt nur die Kurve, keine Effekte. Sie wirkt dann auf alle Programme am gewählten Gerät. Geprüft ist die Übergabe der Datei, nicht der Klang mit einer echten Installation.
+
 **Fernbedienung**
 - Sie arbeitet ohne Verschlüsselung (http) und ist nur für das eigene Netz gedacht. In fremden Netzen gehört sie ausgeschaltet.
 - Der QR-Code nennt die Adresse des PCs im Netz. Ändert der Router sie, muss der Code neu gescannt werden.

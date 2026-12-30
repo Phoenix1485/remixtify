@@ -28,6 +28,7 @@ export function keys() {
     if (/smart\.ts/.test(f)) for (const m of s.matchAll(/unit: '([^']+)'/g)) out.add(m[1])
     if (/shortcuts\.ts/.test(f)) for (const m of s.matchAll(/NAMES[^{]*\{([^}]+)\}/g)) for (const x of m[1].matchAll(/: '([^']+)'/g)) out.add(x[1])
     if (/settings-index\.ts/.test(f)) for (const m of s.matchAll(/\['\w+', '([^']+)', \[([^\]]+)\]\]/g)) for (const x of [m[1], ...[...m[2].matchAll(/'([^']+)'/g)].map((y) => y[1])]) out.add(x)
+    if (/Stuck\.tsx/.test(f)) for (const m of s.matchAll(/hint: '([^']+)'/g)) out.add(m[1])
     if (/Home\.tsx/.test(f)) for (const m of s.matchAll(/return '(Gut[^']+)'/g)) out.add(m[1])
   }
   for (const r of ['Komposition', 'Text', 'Produktion', 'Mitwirkung', 'Mischung', 'Remix', 'Leitung', 'Label', 'Klangerzeugung']) out.add(r)

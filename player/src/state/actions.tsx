@@ -22,6 +22,7 @@ export type DialogState =
   | { kind: 'smart'; playlist: Playlist | null }
   | { kind: 'tags'; tracks: Track[] }
   | { kind: 'close' }
+  | { kind: 'stuck' }
   | { kind: 'feed' }
   | { kind: 'lyrics'; track: Track }
   | { kind: 'timer' }

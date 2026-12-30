@@ -18,9 +18,10 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | | Tempo für Gesprochenes | 0,75–2,5 | 1 | |
 | Klang | Equalizer | an, aus | aus | |
 | | Modus | Basic 6 Bänder ±6 dB, Pro 8 Bänder ±12 dB | Basic | |
-| | Preset | 10 mitgelieferte, eigene | Neutral | |
+| | Preset | 22 mitgelieferte, davon 12 für Techno, Hard und House, dazu eigene | Neutral | |
+| | Für den ganzen PC (Equalizer APO) | an, aus, als Datei speichern | aus | |
 | | Vorverstärker, Limiter | an, aus | an | |
-| | Effekt | Ohne, Raum, Weite, Kassette, Nachtmodus, 0–100 % | Ohne | |
+| | Effekt | Ohne, Festival, Raum, Weite, Kassette, Nachtmodus, 0–100 % | Ohne | |
 | Allgemein | Player-Position | Unten, Rechts | Unten | |
 | | DJ-Modus | an, aus | aus | |
 | Texte | Aufdeckung, Bewegung, Farbe | je Ansicht, 32 Kombinationen | Maske, Anheben | ja |
@@ -69,5 +70,6 @@ Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAP
 | `REMIXTIFY_SPOTIFY` | Adresse eines nachgestellten Spotify-Servers, gilt nur zusammen mit `REMIXTIFY_TEST` |
 | `REMIXTIFY_LYRICS` | Adresse eines nachgestellten Textdienstes, ohne sie fragen Tests nichts ab |
 | `REMIXTIFY_LISTENBRAINZ` | Adresse eines nachgestellten ListenBrainz-Servers, nur mit `REMIXTIFY_TEST` |
+| `REMIXTIFY_APO` | Ordner anstelle der Installation von Equalizer APO, nur mit `REMIXTIFY_TEST` |
 | `REMIXTIFY_SYSTEM` | legt auch im Test das Symbol im Infobereich an und belegt globale Tasten |
 | `REMIXTIFY_TEST` | Fenster außerhalb des Bildschirms, ohne Fokus und Taskleiste |

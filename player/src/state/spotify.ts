@@ -34,6 +34,8 @@ export interface Now {
 
 interface Store {
   connected: boolean
+  /** Spotify scheitert auf diesem PC an mehreren Titeln hintereinander, die Wiedergabe ist angehalten. */
+  stuck: boolean
   /** Spotify belegt gerade die Wiedergabeleiste. */
   active: boolean
   loading: boolean
@@ -50,7 +52,7 @@ interface Store {
   heard: number
 }
 
-const EMPTY = { active: false, loading: false, problem: null, now: null, liked: false, me: null, likedTotal: 0, playlists: [], albums: [], artists: [], libraryError: null, heard: 0 }
+const EMPTY = { stuck: false, active: false, loading: false, problem: null, now: null, liked: false, me: null, likedTotal: 0, playlists: [], albums: [], artists: [], libraryError: null, heard: 0 }
 export const useSpotify = create<Store>()(() => ({ connected: false, ...EMPTY }))
 
 const fail = (e: unknown) => {
@@ -340,6 +342,8 @@ function receive(s: SdkState | null) {
     publish()
     if (fresh || entering) void enrich(now.uri)
   }
+  // Erst den Stand übernehmen, dann anhalten. Sonst zeigte die Leiste weiter „läuft“.
+  if (now.playing && performance.now() < haltUntil) guard(sdk?.pause())
   if (fresh && before.now && stopping) {
     stopping = false
     guard(sdk?.pause())
@@ -353,6 +357,39 @@ function receive(s: SdkState | null) {
       () => {},
     )
   }
+}
+
+/** Zuletzt vom Nutzer gewählte Musik, damit ein neuer Versuch wieder dort beginnt. */
+let wanted: What | null = null
+let faults: number[] = []
+/** Bis zu diesem Zeitpunkt bleibt der Player angehalten, auch wenn Spotify den nächsten Titel startet. */
+let haltUntil = -Infinity
+export const lastFaults: string[] = []
+
+/**
+ * Hakt auf einem PC der Kopierschutz oder die Tonausgabe, springt Spotify von selbst durch die ganze Liste.
+ * Ein einzelner Titel darf ausfallen. Beim zweiten Fehler kurz danach hält die App an und erklärt, woran es liegt.
+ */
+function fault(reason: string) {
+  const now = performance.now()
+  lastFaults.push(reason)
+  lastFaults.splice(0, lastFaults.length - 10)
+  faults = [...faults.filter((x) => now - x < 45_000), now]
+  if (faults.length < 2) return void toast({ text: t('Spotify konnte diesen Titel nicht abspielen'), tone: 'error' })
+  haltUntil = now + 8000
+  guard(sdk?.pause())
+  useSpotify.setState({ stuck: true, loading: false })
+}
+
+/** Nach jeder eigenen Bedienung gilt wieder, was der Nutzer will. */
+function clearHalt() {
+  haltUntil = -Infinity
+  faults = []
+}
+
+export function retry() {
+  useSpotify.setState({ stuck: false })
+  if (wanted) void spotify.play(wanted)
 }
 
 /** Meldet die App als Spotify-Gerät an. Läuft nur im Hauptfenster und erst, wenn Spotify wirklich spielen soll. */
@@ -380,7 +417,7 @@ export async function start() {
     p.addListener('account_error', problem(t('Zum Abspielen verlangt Spotify ein Premium-Abo. Deine Bibliothek kannst du trotzdem ansehen.')))
     p.addListener('initialization_error', problem(t('Der Spotify-Player konnte auf diesem PC nicht starten.')))
     p.addListener('authentication_error', problem(t('Spotify hat die Anmeldung des Players abgelehnt. Bitte trennen und neu anmelden.')))
-    p.addListener('playback_error', () => toast({ text: t('Spotify konnte diesen Titel nicht abspielen'), tone: 'error' }))
+    p.addListener('playback_error', (e: { message?: string } | undefined) => fault(e?.message ?? 'playback_error'))
     await p.connect()
   } catch (e) {
     useSpotify.setState({ problem: message(e) })
@@ -427,6 +464,8 @@ export interface What { context?: string; uri?: string; uris?: string[]; shuffle
 
 export const spotify: External & { play: (what: What) => Promise<void>; enqueue: (uri: string) => void } = {
   play: async ({ shuffle, ...what }: What) => {
+    wanted = { shuffle, ...what }
+    haltUntil = -Infinity
     left = -Infinity
     plan = null
     // Muss noch im Klick passieren, sonst blockiert die WebView den Ton.
@@ -450,7 +489,10 @@ export const spotify: External & { play: (what: What) => Promise<void>; enqueue:
       fail(e)
     }
   },
-  toggle: () => guard(useSpotify.getState().now?.playing ? sdk?.pause() : sdk?.resume()),
+  toggle: () => {
+    clearHalt()
+    guard(useSpotify.getState().now?.playing ? sdk?.pause() : sdk?.resume())
+  },
   next: () => (plan ? takePlan() : guard(sdk?.nextTrack())),
   edit: (op) => {
     if (!shown) return

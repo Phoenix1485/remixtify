@@ -89,7 +89,7 @@ export interface Lyrics { synced: boolean; wordSynced: boolean; source: string; 
 
 export type BandKind = 'peak' | 'lowShelf' | 'highShelf'
 export interface Band { freq: number; gain: number; q: number; kind: BandKind }
-export type Effect = 'none' | 'hall' | 'wide' | 'tape' | 'night'
+export type Effect = 'none' | 'hall' | 'wide' | 'tape' | 'night' | 'festival'
 export interface AudioSettings {
   eqEnabled: boolean
   bands: Band[]
@@ -101,6 +101,8 @@ export interface AudioSettings {
   crossfade: number
   beatmatch: boolean
   mono: boolean
+  /** Die Kurve wirkt über Equalizer APO am ganzen PC, der eigene Equalizer ruht. */
+  external: boolean
 }
 
 export type VolumeCurve = 'smooth' | 'linear' | 'overlap' | 'rise' | 'cut'

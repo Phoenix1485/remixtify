@@ -4,7 +4,7 @@ import { useUi } from '@/state/ui'
 const INDEX: [section: string, name: string, titles: string[]][] = [
   ['allgemein', 'Allgemein', ['Sprache', 'Player-Position', 'DJ-Modus', 'Beim Schließen des Fensters', 'Mini-Player im Vordergrund', 'Bewegung', 'Hoher Kontrast', 'Transparenz verringern']],
   ['wiedergabe', 'Wiedergabe', ['Endlos weiterspielen', 'Überblendung', 'Beatmatching', 'Übergang von Hand einstellen', 'Lautstärke angleichen', 'Mono', 'Tempo für Gesprochenes']],
-  ['klang', 'Klang', ['Equalizer', 'Automatischer Vorverstärker', 'Limiter', 'Effekt']],
+  ['klang', 'Klang', ['Equalizer', 'Automatischer Vorverstärker', 'Limiter', 'Effekt', 'Für den ganzen PC']],
   ['texte', 'Texte', ['Aufdeckung', 'Bewegung', 'Farbe', 'Schriftgröße', 'Bewegungsstärke', 'Texte online suchen', 'Übersetzung zeigen']],
   ['darstellung', 'Darstellung', ['Palette', 'Farben aus dem Cover', 'Akzentfarbe', 'Hintergrundfarbe', 'Deckkraft der Flächen', 'Unschärfe', 'Leuchten', 'Rundungen', 'Breite der Seitenleiste', 'Schriftart', 'Schriftgröße', 'Tempo der Animationen', 'Partikeldichte', 'Player-Design', 'Kinomodus', 'Textanimation', 'Theme als Datei', 'Auslieferungszustand', 'Transparenz und Unschärfe abschalten']],
   ['leistung', 'Leistung', ['Performance-Modus', 'Bildrate der Effekte']],

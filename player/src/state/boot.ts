@@ -68,6 +68,7 @@ export async function boot(mini: boolean): Promise<() => void> {
       }),
       watchSession(),
       on('order', follow),
+      useSpotify.subscribe((s, old) => s.stuck && !old.stuck && useDialog.getState().open({ kind: 'stuck' })),
       on('closing', () => useDialog.getState().open({ kind: 'close' })),
       // Nach jeder Wiedergabe kann sich ändern, was eine Regel wie „lange nicht gehört“ trifft.
       on('history', () => useLibrary.getState().playlists.some((p) => p.rules) && void useLibrary.getState().reload()),
