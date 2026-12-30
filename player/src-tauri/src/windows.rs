@@ -4,6 +4,16 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Webview
 
 const GROUND: tauri::webview::Color = tauri::webview::Color(16, 19, 38, 255);
 
+/// Die ersten Angaben sind die Vorgaben von Tauri, die eigene Liste ersetzt sie. Danach folgt, was Speicher
+/// spart: kleinerer Zwischenspeicher für kurzlebige Objekte, kein Reserveprozess, keine Hintergrunddienste.
+/// Beide Fenster teilen sich ein Profil und müssen deshalb dieselben Angaben haben.
+const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess \
+     --autoplay-policy=no-user-gesture-required --js-flags=--optimize-for-size,--max-semi-space-size=2 \
+     --disable-breakpad --disable-extensions --disable-background-networking";
+
+/// So lange darf das Fenster im Hintergrund liegen, bevor die WebView Speicher abgeben soll.
+const REST: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Testläufe öffnen das Fenster außerhalb des sichtbaren Bereichs und ohne Fokus.
 pub fn testing() -> bool {
     std::env::var_os("REMIXTIFY_TEST").is_some()
@@ -22,6 +32,7 @@ pub fn main(h: &AppHandle) -> tauri::Result<WebviewWindow> {
         .inner_size(1280.0, 800.0)
         .min_inner_size(390.0, 520.0)
         .visible(false)
+        .additional_browser_args(BROWSER)
         .background_color(GROUND);
     #[cfg(target_os = "macos")]
     {
@@ -88,6 +99,7 @@ pub fn mini(h: &AppHandle, open: bool, on_top: bool, square: bool) -> Result<(),
         .title("Remixtify Mini-Player")
         .inner_size(size.0, size.1)
         .resizable(false)
+        .additional_browser_args(BROWSER)
         .maximizable(false)
         .always_on_top(on_top)
         .background_color(GROUND)
@@ -171,6 +183,20 @@ pub fn remember(w: &WebviewWindow) {
     let _ = db.put("window", &serde_json::to_string(&v).unwrap_or_default());
 }
 
+/// Wer gerade spielt oder arbeitet, bekommt den Speicher zurück. Beim Zurückkehren gilt sofort wieder der Normalzustand.
+fn rest(w: &WebviewWindow, focused: bool) {
+    if focused {
+        return low_memory(w, false);
+    }
+    let w = w.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(REST).await;
+        if !w.is_focused().unwrap_or(true) {
+            low_memory(&w, true);
+        }
+    });
+}
+
 pub fn on_event(window: &tauri::Window, e: &WindowEvent) {
     let h = window.app_handle();
     let Some(w) = h.get_webview_window(window.label()) else { return };
@@ -185,6 +211,9 @@ pub fn on_event(window: &tauri::Window, e: &WindowEvent) {
                 "hidden": !w.is_visible().unwrap_or(true),
             });
             let app = h.state::<App>();
+            if let WindowEvent::Focused(focused) = e {
+                rest(&w, *focused);
+            }
             if app.minimized.swap(min, std::sync::atomic::Ordering::Relaxed) != min {
                 low_memory(&w, min);
             }

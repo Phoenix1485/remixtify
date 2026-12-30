@@ -5,7 +5,7 @@ import { Art, linkItem } from '@/components/SpotifyParts'
 import { Mark } from '@/components/glyphs'
 import { Levels } from '@/components/Transport'
 import { VirtualRows } from '@/components/VirtualRows'
-import { Chips, Hint, Segment, IconButton, Menu } from '@/components/ui'
+import { Chips, Hint, Marker, Segment, Swap, IconButton, Menu } from '@/components/ui'
 import { count } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { clamp } from '@/lib/motion'
@@ -76,6 +76,7 @@ function NavRow({ view, id, icon, label, collapsed, tint }: { view: View; id?: s
   const active = route.view === view && (view !== 'spotify' || (route.id === 'liked') === (id === 'liked'))
   const row = (
     <button type="button" className="nav-row press" aria-current={active ? 'page' : undefined} aria-label={collapsed ? label : undefined} onClick={() => useUi.getState().go(view, id)}>
+      {active && <Marker group="nav" />}
       <span style={{ color: tint }} className="grid shrink-0 place-items-center">{icon}</span>
       {!collapsed && <span className="clip">{label}</span>}
     </button>
@@ -157,8 +158,8 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           <Chips label={t('Bibliothek filtern')} value={filter} onChange={setFilter} clearable options={[{ value: 'playlist', label: t('Playlists') }, { value: 'album', label: t('Alben') }, { value: 'artist', label: t('Interpreten') }, ...(remote ? [] : [{ value: 'podcast' as const, label: t('Podcasts') }, { value: 'book' as const, label: t('Hörbücher') }])]} />
         </div>
       )}
-      <div ref={setBox} className="min-h-0 flex-1 overflow-y-auto pb-3 [scrollbar-width:none] [mask-image:linear-gradient(#000_calc(100%-28px),transparent)]">
-        <VirtualRows count={list.length} height={collapsed ? 52 : 44} scroller={box} keyOf={(i) => `${list[i]!.kind}:${list[i]!.id}`} render={(i) => {
+      <div ref={setBox} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-3 [scrollbar-width:none] [mask-image:linear-gradient(#000_calc(100%-28px),transparent)]">
+        <Swap id={`${remote}:${filter ?? ''}`} order={(remote ? 10 : 0) + ['playlist', 'album', 'artist', 'podcast', 'book'].indexOf(filter ?? '')}><VirtualRows count={list.length} height={collapsed ? 52 : 44} scroller={box} keyOf={(i) => `${list[i]!.kind}:${list[i]!.id}`} render={(i) => {
           const e = list[i]!
           const active = route.view === e.view && (route.id === e.id || (e.kind === 'liked' && !remote))
           const running = remote ? !!nowContext && e.id.split(':')[1] === nowContext.split(':').pop() : context?.id === e.id && context.kind === e.kind
@@ -177,7 +178,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
             </button>
           )
           return collapsed ? <Hint label={e.title} side="right">{row}</Hint> : row
-        }} />
+        }} /></Swap>
         {remote && libraryError && !collapsed && <button type="button" className="sub mx-4 my-2 block text-left hover:text-ink hover:underline" onClick={() => go('spotify')}>{t('Ein Teil deiner Bibliothek ließ sich nicht laden.')} {t('Details')}</button>}
         {!list.length && !collapsed && <p className="sub px-5 py-3">{query || filter ? t('Nichts gefunden. Ändere Filter oder Suchbegriff.') : t('Noch leer. Über das Plus nimmst du Musik auf.')}</p>}
       </div>

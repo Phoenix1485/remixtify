@@ -5,7 +5,8 @@
 - Spotify verlangt Premium, eine eigene Client-ID und erlaubt je Client-ID höchstens fünf weitere Konten.
 - Equalizer, Effekte und Übergänge gelten nur für lokale Musik, den Ton von Spotify kann die App nur messen, nicht verändern. „Ähnliches hören“ gibt es für Spotify nicht, die Schnittstelle dafür wurde abgeschafft.
 - Der Verlauf von Spotify kennt nur die letzten 50 Titel und ihre volle Länge, nicht die gehörte Zeit. Läuft die App länger nicht, können Titel fehlen.
-- Eine Liste spielt immer nur eine Quelle am Stück. Spielt Spotify auf einem anderen Gerät, folgen die Szenen dem Takt nicht.
+- Eine Liste spielt immer nur eine Quelle am Stück.
+- Vom Handy aus erscheint Remixtify erst als Spotify-Gerät, wenn in der App ein Spotify-Titel lief oder „Andere Geräte“ offen war. Spielt Spotify auf einem anderen Gerät, folgen die Szenen dem Takt nicht.
 - Songtexte und Effekte zu Spotify-Titeln widersprechen der Spotify Developer Policy (III.5, III.6). Spotify kann dafür die Client-ID sperren.
 - Spotify verlangt sein Logo neben Inhalten. Die App nennt die Herkunft bisher nur als Text.
 - Discord: Der Status braucht eine eigene Anwendungs-ID und ein laufendes Discord. Geprüft sind nur Eingabe und Fehlerfall.

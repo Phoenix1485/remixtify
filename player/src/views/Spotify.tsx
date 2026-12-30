@@ -9,7 +9,7 @@ import { t } from '@/lib/i18n'
 import { ticker } from '@/lib/ticker'
 import { visited } from '@/state/actions'
 import { useSettings } from '@/state/settings'
-import { connect, disconnect, loadLibrary, read, remember, remembered, renew, spotify, useSpotify, type Page, type SpAlbum, type SpArtist, type SpPlaylist, type SpTrack } from '@/state/spotify'
+import { connect, disconnect, loadLibrary, read, remember, remembered, renew, spotify, start, useSpotify, type Page, type SpAlbum, type SpArtist, type SpPlaylist, type SpTrack } from '@/state/spotify'
 import { toast } from '@/state/toast'
 import { useUi } from '@/state/ui'
 import { Empty, Section } from './bits'
@@ -259,7 +259,8 @@ function Devices() {
     }
   }, [])
   useEffect(() => {
-    void refresh()
+    // Erst mit geladenem Player steht dieser PC selbst in der Liste.
+    void start().then(refresh)
     // Abfragen kosten Kontingent, deshalb selten und nie im Hintergrund.
     const id = setInterval(() => !ticker.paused && void refresh(), 8000)
     return () => clearInterval(id)

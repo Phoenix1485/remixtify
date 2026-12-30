@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Collage, Cover, LikedCover } from '@/components/Cover'
 import { PlayGlyph } from '@/components/glyphs'
 import { Heart } from '@/components/Transport'
-import { Chips, Segment } from '@/components/ui'
+import { Chips, Segment, Swap } from '@/components/ui'
 import { coverUrl } from '@/lib/api'
 import { useTint } from '@/lib/tint'
 import { count } from '@/lib/format'
@@ -119,15 +119,21 @@ function HeroScene() {
   const playing = useSession((s) => s.playing)
   const scene = useRef<SceneRenderer | null>(null)
   useEffect(() => {
-    const s = new SceneRenderer(ref.current!, { scale: 0.6, fps: 30, reactive: true })
-    s.show('bands', BANDS)
-    scene.current = s
-    // Außerhalb des sichtbaren Bereichs rechnet die Szene nicht weiter.
-    const o = new IntersectionObserver(([e]) => (e!.isIntersecting ? s.start() : s.pause()))
-    o.observe(ref.current!)
+    let o: IntersectionObserver | undefined
+    // Die Szene zu übersetzen dauert einige Bilder. Das geschieht erst, wenn der Seitenwechsel vorbei ist.
+    const id = setTimeout(() => {
+      const s = new SceneRenderer(ref.current!, { scale: 0.6, fps: 30, reactive: true })
+      s.show('bands', BANDS)
+      scene.current = s
+      // Außerhalb des sichtbaren Bereichs rechnet die Szene nicht weiter.
+      o = new IntersectionObserver(([e]) => (e!.isIntersecting ? s.start() : s.pause()))
+      o.observe(ref.current!)
+      ref.current!.style.opacity = '1'
+    }, 420)
     return () => {
-      o.disconnect()
-      s.dispose()
+      clearTimeout(id)
+      o?.disconnect()
+      scene.current?.dispose()
       scene.current = null
     }
   }, [])
@@ -171,7 +177,8 @@ function Hero() {
   )
 }
 
-type Filter = 'all' | 'music' | 'podcasts' | 'books'
+const FILTERS = ['all', 'music', 'podcasts', 'books'] as const
+type Filter = (typeof FILTERS)[number]
 
 function QuickTiles({ filter }: { filter: Filter }) {
   const own = useLibraryEntries()
@@ -267,7 +274,7 @@ function Listening() {
         <div className="duo">
           <Section title={t('Zuletzt gehört')} action={<More label={t('Verlauf')} onClick={() => go('history')} />}><Lines list={recent.map(song(recent))} /></Section>
           <Section title={t('Meistgehört')} action={<Segment label={t('Meistgehört')} value={kind} onChange={setKind} options={[{ value: 'tracks', label: t('Titel') }, { value: 'albums', label: t('Alben') }, { value: 'artists', label: t('Interpreten') }]} />}>
-            <Lines list={best} numbered />
+            <Swap id={kind} order={['tracks', 'albums', 'artists'].indexOf(kind)}><Lines list={best} numbered /></Swap>
             {tops.limited && <More label={t('Genauer mit Freigabe von Spotify')} onClick={() => void renew()} />}
           </Section>
         </div>
@@ -291,6 +298,7 @@ export default function Home() {
     <>
       <Hero />
       <div className="mt-5"><Chips label={t('Inhalte filtern')} value={filter} onChange={(v) => setFilter(v ?? 'all')} options={[{ value: 'all', label: t('Alle') }, { value: 'music', label: t('Musik') }, { value: 'podcasts', label: t('Podcasts') }, { value: 'books', label: t('Hörbücher') }]} /></div>
+      <Swap id={filter} order={FILTERS.indexOf(filter)}>
       {!tracks.length && !connected && filter !== 'podcasts' && filter !== 'books' ? (
         <div className="mt-6"><Empty title={t('Hier beginnt deine Sammlung')} text={t('Binde einen Musikordner ein oder melde dich mit Spotify an.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder()}><FolderPlus size={17} aria-hidden /> {t('Musikordner einbinden')}</button><button type="button" className="btn press" onClick={() => go('spotify')}><Radio size={17} aria-hidden /> {t('Mit Spotify anmelden')}</button></Empty></div>
       ) : (
@@ -337,6 +345,7 @@ export default function Home() {
           )}
         </Section>
       )}
+      </Swap>
     </>
   )
 }

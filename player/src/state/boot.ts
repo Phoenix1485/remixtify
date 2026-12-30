@@ -9,7 +9,7 @@ import { followMain, serveMini } from './relay'
 import { useScan } from './scan'
 import { receiveQueue, useSession } from './session'
 import { useSettings } from './settings'
-import { loadLibrary, spotify, start, syncPlays, useSpotify, watchSession } from './spotify'
+import { loadLibrary, spotify, syncPlays, useSpotify, watchSession } from './spotify'
 import { toast } from './toast'
 import { useUi } from './ui'
 
@@ -36,6 +36,7 @@ export async function boot(mini: boolean): Promise<() => void> {
       if (w.maximized !== undefined) ui.maximized = w.maximized
       if (w.fullscreen !== undefined) ui.fullscreen = w.fullscreen
       useUi.setState(ui)
+      if (w.focused !== undefined) ticker.setBackground(!w.focused)
       if (w.focused !== undefined) window.dispatchEvent(new CustomEvent('app-focus', { detail: w.focused }))
     }),
   ]
@@ -80,7 +81,7 @@ export async function boot(mini: boolean): Promise<() => void> {
     useApp.setState({ ready: true, version: b.version, platform: b.platform, startupMs: b.startupMs, providers: b.providers, update: b.update })
     if (!b.settings) useSettings.setState({ name: b.userName.charAt(0).toUpperCase() + b.userName.slice(1) })
     if (!mini) {
-      if (b.spotify) void Promise.all([start(), loadLibrary(), syncPlays()])
+      if (b.spotify) void Promise.all([loadLibrary(), syncPlays()])
       const s = useSettings.getState()
       const last = s.lastRoute as Parameters<ReturnType<typeof useUi.getState>['go']>[0]
       if (last !== 'home' && s.onboarded) useUi.setState({ history: [{ view: 'home', key: -1, state: {} }, { view: last, key: 0, state: {} }], index: 1 })

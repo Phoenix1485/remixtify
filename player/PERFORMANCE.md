@@ -25,6 +25,22 @@ Die Bilder pro Sekunde beschreiben die Bildschleife der Oberfläche. Szenen zeic
 
 **10.000 Titel** · Start 1,7 s, Suche bis zum fertigen Bild 299 ms, Scrollen mit 10.000 px/s bei p99 21 ms, 580 MB WebView, 31 Zeilen im DOM.
 
+## Speicher ab Version 2.0.7
+
+Gemessen am 30. Dezember 2026 bei 2400 × 1350 mit nachgestelltem Spotify-Konto, gleicher Ablauf vorher und nachher. „Privat“ ist der Speicher, der nur der App gehört, dieselbe Zahl wie im Task-Manager. „Summe“ zählt geteilte Seiten je Prozess erneut und ist deshalb viel höher.
+
+| Zustand | privat vorher | privat jetzt | Summe vorher | Summe jetzt |
+|---|---|---|---|---|
+| Startseite, lokale Musik läuft | 264 MB | 191 MB | 689 MB | 521 MB |
+| Nach allen Seiten, Player und Kino, Fenster im Hintergrund | 318 MB | 143 MB | 756 MB | 291 MB |
+
+- Der Spotify-Player samt Kopierschutz (rund 75 MB) lädt erst beim ersten Spotify-Titel und verschwindet zwei Minuten nach dem Wechsel zu lokaler Musik.
+- Die JavaScript-Engine läuft auf Speicher statt Tempo eingestellt, ein Reserveprozess entfällt.
+- Nach zehn Sekunden im Hintergrund gibt die WebView Speicher ab, Effekte laufen dort mit 15 Bildern.
+- Listen laden Spotify-Cover mit 64 statt 300 Pixeln. Der große Player gibt seine Grafik nach zwölf statt sechzig Sekunden frei.
+
+Seitenwechsel laufen im Mittel mit 4,3 bis 5,2 ms je Bild, gemessen über 750 ms bei 240 Hz.
+
 ## Was die Messung verändert hat
 
 | Punkt | vorher | nachher | Ursache |

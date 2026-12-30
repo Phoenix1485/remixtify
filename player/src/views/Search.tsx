@@ -3,7 +3,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import { Collage, Cover } from '@/components/Cover'
 import { LoadMore, openSpotify, usePaged } from '@/components/SpotifyParts'
 import { TrackTable, type Row } from '@/components/TrackTable'
-import { Chips } from '@/components/ui'
+import { Chips, Swap } from '@/components/ui'
 import { PRESETS } from '@/lib/color'
 import { count } from '@/lib/format'
 import { t } from '@/lib/i18n'
@@ -153,6 +153,7 @@ function Results({ q, own, filter, setFilter }: { q: string; own: Own; filter: s
       <div className="pt-3 pb-5"><Chips label={t('Ergebnisse filtern')} value={filter} onChange={(v) => setFilter(v ?? 'all')} options={[{ value: 'all', label: t('Alle') }, { value: 'tracks', label: t('Titel') }, { value: 'artists', label: t('Interpreten') }, { value: 'albums', label: t('Alben') }, { value: 'playlists', label: t('Playlists') }, { value: 'spoken', label: t('Gesprochenes') }]} /></div>
       {sp.error && <p className="sheet !py-3" role="status">{t('Spotify antwortet gerade nicht, zu sehen sind nur lokale Treffer.')} {t(sp.error)}</p>}
       {none && (sp.busy ? <div className="skeleton h-64" aria-busy="true" /> : <Empty title={t('Kein Treffer für „{x}“', { x: q })} text={connected ? t('Gesucht wurde in deiner Bibliothek und auf Spotify.') : t('Gesucht wird in deiner Bibliothek: Titel, Interpreten, Alben, Playlists, Podcasts und Hörbücher.')} />)}
+      <Swap id={filter} order={['all', 'tracks', 'artists', 'albums', 'playlists', 'spoken'].indexOf(filter)}>
       {filter === 'all' && best && (
         <div className="grid grid-cols-1 gap-6 min-[1020px]:grid-cols-[minmax(260px,2fr)_3fr]">
           <section>
@@ -172,6 +173,7 @@ function Results({ q, own, filter, setFilter }: { q: string; own: Own; filter: s
       {show('playlists') && shelf(t('Playlists'), playlists)}
       {show('spoken') && shelf(t('Folgen'), own.episodes.map((x) => ({ key: String(x.id), title: x.title, sub: x.album, cover: x.cover, open: () => go('episode', String(x.id)), rank: 0 })))}
       {show('spoken') && shelf(t('Hörbücher'), own.books.map((x) => ({ key: x.id, title: x.title, sub: x.artist, cover: x.cover, open: () => go('book', x.id), rank: 0 })))}
+      </Swap>
     </div>
   )
 }

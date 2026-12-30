@@ -69,7 +69,7 @@ Grundlage ist die [Spotify Developer Policy](https://developer.spotify.com/polic
 
 **Bewusste Abweichung.** Auf Wunsch des Projektinhabers gelten Songtexte, Player-Designs, Kinomodi und die Auswertung im Rückblick auch für Spotify-Titel. Das widerspricht III.5, III.6 und III.13 der Policy und den Gestaltungsregeln für Cover. Spotify kann dafür die Client-ID sperren.
 
-**Wiedergabe.** `state/spotify.ts` lädt `sdk.scdn.co/spotify-player.js` erst nach der Anmeldung und nur im Hauptfenster. Die App meldet sich damit als Spotify-Gerät „Remixtify“ an, gestartet wird über die Web API. `receive` macht aus dem laufenden Titel über `showForeign` einen gewöhnlichen `Track` mit negativer Nummer. Player, Text, Kino, Warteschlange, Farben und Tastenkürzel arbeiten dadurch ohne Sonderwege damit, `external` leitet die Bedienung an Spotify weiter. Es spielt immer nur eine Quelle.
+**Wiedergabe.** `state/spotify.ts` lädt `sdk.scdn.co/spotify-player.js` erst beim ersten Spotify-Titel und nur im Hauptfenster. Die App meldet sich damit als Spotify-Gerät „Remixtify“ an, gestartet wird über die Web API. `receive` macht aus dem laufenden Titel über `showForeign` einen gewöhnlichen `Track` mit negativer Nummer. Player, Text, Kino, Warteschlange, Farben und Tastenkürzel arbeiten dadurch ohne Sonderwege damit, `external` leitet die Bedienung an Spotify weiter. Es spielt immer nur eine Quelle.
 
 **Cover.** `Covers::add_guest` hält die letzten 60 Spotify-Cover im Arbeitsspeicher. So können Farben und Szenen damit rechnen, auf der Platte landet nichts.
 

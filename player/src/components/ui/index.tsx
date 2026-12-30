@@ -2,7 +2,7 @@ import { clsx } from 'clsx'
 import { Check, ChevronDown } from 'lucide-react'
 import { motion } from 'motion/react'
 import { Dialog as D, DropdownMenu as M, Select as Sel, Slider as Sl, Switch as Sw, Tooltip as Tip } from 'radix-ui'
-import { forwardRef, useId, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { t } from '@/lib/i18n'
 import { spring } from '@/lib/motion'
 
@@ -68,6 +68,16 @@ export function Segment<T extends string>({ value, options, onChange, label }: {
     </div>
   )
 }
+
+/** Tauscht Inhalte beim Wechsel einer Auswahl. Sie kommen aus der Richtung, in der die neue Auswahl liegt. */
+export function Swap({ id, order, className, children }: { id: string; order: number; className?: string; children: ReactNode }) {
+  const [last, setLast] = useState({ id, order, dir: 0 })
+  if (last.id !== id) setLast({ id, order, dir: order === last.order ? 0.001 : order > last.order ? 1 : -1 })
+  return <div key={id} className={clsx(last.dir !== 0 && 'swap', className)} style={{ ['--dir' as string]: last.dir }}>{children}</div>
+}
+
+/** Markierung, die in Listen von Eintrag zu Eintrag gleitet. */
+export const Marker = ({ group }: { group: string }) => <motion.span layoutId={group} className="marker" transition={spring.marker} aria-hidden />
 
 /** Filterreihe mit wandernder Auswahlfläche. */
 export function Chips<T extends string>({ value, options, onChange, label, clearable }: { value: T | null; options: readonly Option<T>[]; onChange: (v: T | null) => void; label: string; clearable?: boolean }) {

@@ -119,7 +119,7 @@ export interface Play { id: number; trackId: number; startedAt: number; ms: numb
 export interface SpotifyPlay { uri: string; playedAt: number; ms: number; data: unknown }
 export interface Bookmark { id: number; trackId: number; positionMs: number; note: string; createdAt: number }
 export interface Device { id: string; name: string; isDefault: boolean }
-export interface Usage { appBytes: number; webviewBytes: number; processes: number; cpu: number }
+export interface Usage { appBytes: number; webviewBytes: number; sharedBytes: number; processes: number; cpu: number }
 export interface Capabilities {
   localPlayback: boolean
   audioEffects: boolean

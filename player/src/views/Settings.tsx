@@ -1,6 +1,6 @@
 import { AudioLines, Cable, Captions, Gauge, HardDrive, Info, Keyboard, Palette, Play, Search, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Segment, Select, Slider, Switch } from '@/components/ui'
+import { Marker, Segment, Select, Slider, Swap, Switch } from '@/components/ui'
 import { api, message } from '@/lib/api'
 import { bytes, number } from '@/lib/format'
 import { t } from '@/lib/i18n'
@@ -57,12 +57,12 @@ export default function Settings() {
       <nav className="settings-nav" aria-label={t('Einstellungsbereiche')}>
         <h1 className="h1 mb-4 max-[1099px]:hidden">{t('Einstellungen')}</h1>
         <label className="searchbar mb-3 !h-9 !px-3"><Search size={14} aria-hidden /><span className="sr">{t('Einstellungen durchsuchen')}</span><input value={q} placeholder={t('Durchsuchen')} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && list[0] && go('settings', list[0].id)} /></label>
-        {list.map((s) => <button key={s.id} type="button" aria-label={t(s.name)} aria-current={s.id === current.id} title={t(s.name)} onClick={() => go('settings', s.id)}>{s.icon}<span>{t(s.name)}</span></button>)}
+        {list.map((s) => <button key={s.id} type="button" aria-label={t(s.name)} aria-current={s.id === current.id} title={t(s.name)} onClick={() => go('settings', s.id)}>{s.id === current.id && <Marker group="settings" />}{s.icon}<span>{t(s.name)}</span></button>)}
         {!list.length && <p className="sub px-2.5">{t('Kein Bereich passt.')}</p>}
       </nav>
       <div className="min-w-0 pb-6">
         <div className="mb-4 flex min-h-[40px] items-center justify-between gap-3"><h2 className="h1 !text-[1.5rem]">{t(current.name)}</h2>{current.keys.length > 0 && <button type="button" className="btn btn-small press" onClick={() => { const old = Object.fromEntries(current.keys.map((k) => [k, useSettings.getState()[k]])) as Partial<S>; reset(current.keys); toast({ text: t('Bereich zurückgesetzt'), action: { label: t('Rückgängig'), run: () => set(old) } }) }}>{t('Bereich zurücksetzen')}</button>}</div>
-        <Body />
+        <Swap id={current.id} order={SECTIONS.indexOf(current)}><Body /></Swap>
       </div>
     </div>
   )
@@ -208,8 +208,10 @@ function Performance() {
       <div className="sheet">
         <h3 className="h2 pt-3 pb-1">{t('Gemessen auf diesem Gerät')}</h3>
         <dl className="grid grid-cols-[1fr_auto] gap-y-2.5 py-3">
-          <dt className="text-soft">{t('Arbeitsspeicher Hauptprozess')}</dt><dd className="tnum">{u ? bytes(u.appBytes) : '…'}</dd>
-          <dt className="text-soft">{t('Arbeitsspeicher WebView, {n} Prozesse', { n: u ? u.processes - 1 : 0 })}</dt><dd className="tnum">{u ? bytes(u.webviewBytes) : '…'}</dd>
+          <dt className="font-semibold">{t('Arbeitsspeicher gesamt')}</dt><dd className="tnum font-semibold">{u ? bytes(u.appBytes + u.webviewBytes) : '…'}</dd>
+          <dt className="text-soft">{t('Davon Hauptprozess')}</dt><dd className="tnum">{u ? bytes(u.appBytes) : '…'}</dd>
+          <dt className="text-soft">{t('Davon WebView, {n} Prozesse', { n: u ? u.processes - 1 : 0 })}</dt><dd className="tnum">{u ? bytes(u.webviewBytes) : '…'}</dd>
+          <dt className="text-soft">{t('Mit mehrfach gezähltem, geteiltem Speicher')}</dt><dd className="tnum">{u ? bytes(u.sharedBytes) : '…'}</dd>
           <dt className="text-soft">{t('Prozessorlast, alle Kerne')}</dt><dd className="tnum">{u ? `${number(u.cpu, 1)} %` : '…'}</dd>
           <dt className="text-soft">{t('Start bis zur Oberfläche')}</dt><dd className="tnum">{boot ? `${number(boot)} ms` : '…'}</dd>
           <dt className="text-soft">{t('Bildrate, Durchschnitt und schwächstes Prozent')}</dt><dd className="tnum">{fps ? `${number(fps.avg)} / ${number(fps.low)}` : '–'}</dd>

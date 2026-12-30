@@ -2,7 +2,7 @@ import { Clock, MicVocal, MonitorPlay, MoreHorizontal, PictureInPicture2 } from 
 import { useMemo, useState } from 'react'
 import { Cover } from '@/components/Cover'
 import { Heart, SeekBar, TransportButtons, Volume } from '@/components/Transport'
-import { IconButton, Menu, Segment } from '@/components/ui'
+import { IconButton, Menu, Segment, Swap } from '@/components/ui'
 import { api, message } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { CoverImage, CoverSlot } from '@/stage/CoverSlot'
@@ -61,7 +61,7 @@ export function SidePlayer({ covered }: { covered: boolean }) {
         <div className="shrink-0 px-3 pt-3 pb-1">
           <Segment label={t('Titelliste')} value={tab} onChange={setTab} options={[{ value: 'next', label: t('Als Nächstes') }, { value: 'past', label: t('Verlauf') }]} />
         </div>
-        {tab === 'next' ? <QueueList /> : <Past />}
+        <Swap id={tab} order={tab === 'next' ? 0 : 1} className="flex min-h-0 flex-1 flex-col">{tab === 'next' ? <QueueList /> : <Past />}</Swap>
       </section>
     </aside>
   )

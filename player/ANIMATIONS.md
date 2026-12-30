@@ -73,3 +73,7 @@ Die Steuerung erscheint in 140 ms und verschwindet nach 2,6 s Ruhe in 220 ms. Of
 ## Shader und Ruhe
 
 `src/lib/gl.ts` zeichnet eine Szene, während eines Wechsels kurz zwei. In Pause bleibt das letzte Bild stehen und die Schleife endet. Bei verstecktem oder minimiertem Fenster stoppen alle Schleifen und die Pegelanalyse. Eine Minute nach dem Schließen gibt der Player seinen Grafikspeicher frei.
+
+## Seiten und Kategorien
+
+Neue Seiten kommen aus der Richtung der Navigation (340 ms), ihre Abschnitte und Kacheln bauen sich versetzt auf (45 und 28 ms Abstand). `Swap` tauscht Inhalte beim Wechsel einer Auswahl aus der Richtung, in der die neue Auswahl liegt. `Marker` gleitet in Navigation und Einstellungen von Eintrag zu Eintrag. Alles ändert nur Deckkraft und Lage. Reduzierte Bewegung schaltet es ab.

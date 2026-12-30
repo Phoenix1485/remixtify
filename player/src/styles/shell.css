@@ -25,7 +25,10 @@
   display: flex; align-items: center; gap: 14px; width: calc(100% - 16px); margin: 0 8px; height: 36px; padding: 0 12px; border-radius: 12px; color: var(--soft); font-weight: 600; text-align: left;
 }
 .nav-row:hover { background: rgb(255 255 255 / 0.07); color: var(--ink); }
-.nav-row[aria-current='page'] { color: var(--ink); background: rgb(255 255 255 / 0.1); }
+.nav-row { position: relative; isolation: isolate; }
+.nav-row[aria-current='page'] { color: var(--ink); }
+.nav-row > span:not(.marker), .nav-row svg { transition: transform 200ms var(--ease-glide), color 160ms; }
+.nav-row:hover svg { transform: scale(1.1); }
 .nav-row[aria-current='page'] svg { color: var(--action); }
 [data-collapsed='true'] .nav-row { justify-content: center; padding: 0; height: 44px; }
 .lib-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: calc(100% - 16px); margin: 0 8px; padding: 4px 8px 4px 6px; border-radius: 12px; text-align: left; height: 44px; }
@@ -60,9 +63,30 @@
 
 .page-host { position: relative; flex: 1; min-height: 0; margin-inline: -12px -8px; }
 .page { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 8px 104px 12px; scrollbar-gutter: stable; }
-.page-in { animation: page-in calc(240ms * var(--pace)) calc(35ms * var(--pace)) var(--ease-glide) backwards; }
+.page-in { animation: page-in calc(340ms * var(--pace)) calc(30ms * var(--pace)) var(--ease-glide) backwards; }
+/* Neue Seiten bauen sich von oben nach unten auf. Nur Deckkraft und Lage ändern sich, das kostet kein neues Layout. */
+.page-in > div > *, .swap > section, .swap > .duo > section { animation: rise-in calc(420ms * var(--pace)) calc(var(--n, 6) * 45ms * var(--pace)) var(--ease-glide) backwards; }
+.page-in > div > :nth-child(1), .swap > :nth-child(1) { --n: 0; }
+.page-in > div > :nth-child(2), .swap > :nth-child(2) { --n: 1; }
+.page-in > div > :nth-child(3), .swap > :nth-child(3) { --n: 2; }
+.page-in > div > :nth-child(4), .swap > :nth-child(4) { --n: 3; }
+.page-in > div > :nth-child(5), .swap > :nth-child(5) { --n: 4; }
+.page-in > div > :nth-child(6), .swap > :nth-child(6) { --n: 5; }
+.shelf > *, .sp-grid > *, .grid-cards > *, .lines > *, .quick-grid > *, .stats > * { animation: rise-in calc(380ms * var(--pace)) calc(var(--k, 9) * 28ms * var(--pace)) var(--ease-glide) backwards; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(1) { --k: 0; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(2) { --k: 1; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(3) { --k: 2; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(4) { --k: 3; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(5) { --k: 4; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(6) { --k: 5; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(7) { --k: 6; }
+:is(.shelf, .sp-grid, .grid-cards, .lines, .quick-grid, .stats) > :nth-child(8) { --k: 7; }
+.swap, .page-swap { animation: swap-in-side calc(320ms * var(--pace)) var(--ease-glide) backwards; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(16px); } }
+@keyframes swap-in-side { from { opacity: 0; transform: translateX(calc(30px * var(--dir, 0))); } }
+.marker { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: rgb(255 255 255 / 0.12); }
 .page-out { animation: page-out calc(120ms * var(--pace)) ease-out forwards; pointer-events: none; }
-@keyframes page-in { from { opacity: 0; transform: translateX(calc(16px * var(--dir))); } }
+@keyframes page-in { from { opacity: 0; transform: translateX(calc(26px * var(--dir))); } }
 @keyframes page-out { to { opacity: 0; transform: translateX(calc(-8px * var(--dir))); } }
 
 .playbar {
@@ -104,13 +128,17 @@
 .dj-backdrop { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; animation: fade-in 420ms ease-out; }
 
 .side { width: clamp(312px, 23vw, 372px); min-height: 0; margin-left: -8px; display: flex; flex-direction: column; gap: 10px; transition: opacity 200ms ease-out; }
+.side { animation: side-in calc(420ms * var(--pace)) var(--ease-glide) backwards; }
+.playbar { animation: bar-in calc(420ms * var(--pace)) var(--ease-glide) backwards; }
+@keyframes side-in { from { opacity: 0; transform: translateX(60px); } }
+@keyframes bar-in { from { opacity: 0; transform: translateY(40px); } }
 .side[data-covered='true'] { opacity: 0; }
 .side-top { flex: none; height: 42px; margin-top: -8px; display: flex; align-items: center; justify-content: flex-end; }
 .side-top .caption { margin-right: 0; }
 .side-card { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-xl); background: color-mix(in srgb, var(--panel) calc(var(--panel-alpha) * 100%), transparent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), inset 0 0 0 1px rgb(255 255 255 / 0.05); }
 .side-art { align-self: center; width: min(100%, 38vh); }
 .side-cover { width: 100%; aspect-ratio: 1; border-radius: calc(var(--r-xl) - 8px); }
-.side-list { flex: 1; min-height: 0; padding: 0; gap: 4px; }
+.side-list { flex: 1; min-height: 0; overflow: hidden; padding: 0; gap: 4px; }
 [data-dock='right'] .page { padding-bottom: 24px; }
 [data-dock='right'] .toasts { bottom: 20px; right: 380px; }
 [data-dock='right'][data-dock] .app { padding-bottom: 8px; }

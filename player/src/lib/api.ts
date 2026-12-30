@@ -128,9 +128,19 @@ export function on<K extends keyof Events>(name: K, fn: (payload: Events[K]) => 
 
 const COVER_HOST = navigator.userAgent.includes('Windows') ? 'http://cover.localhost/' : 'cover://localhost/'
 
+const sizes = new Map<string, { url: string; width: number }[]>()
+
+/** Merkt sich die Größen eines Bildes. Eine Listenzeile lädt damit 64 statt 300 Pixel, also ein Zwanzigstel des Speichers. */
+export function rememberSizes(images?: { url: string; width?: number | null }[] | null) {
+  if (!images || images.length < 2 || sizes.has(images[0]!.url)) return
+  const list = images.map((x) => ({ url: x.url, width: x.width ?? 0 })).sort((a, b) => a.width - b.width)
+  for (const x of images) sizes.set(x.url, list)
+  if (sizes.size > 6000) for (const k of [...sizes.keys()].slice(0, 3000)) sizes.delete(k)
+}
+
 export function coverUrl(id: string | null | undefined, size?: number): string | null {
-  // Spotify-Bilder kommen direkt von dessen Servern.
-  if (id?.startsWith('https://')) return id
+  // Spotify-Bilder kommen direkt von dessen Servern, in der kleinsten Größe, die reicht.
+  if (id?.startsWith('https://')) return sizes.get(id)?.find((x) => x.width >= (size ?? 640) * 0.66)?.url ?? id
   return id ? `${COVER_HOST}${id}${size ? `?s=${size}` : ''}` : null
 }
 

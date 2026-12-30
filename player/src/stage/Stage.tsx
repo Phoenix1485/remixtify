@@ -173,8 +173,8 @@ export function Stage() {
 
   useEffect(() => {
     if (open) setMounted(true)
-    // Nach einer Minute ohne Nutzung gibt der große Player seinen Grafikspeicher frei.
-    const release = open ? undefined : setTimeout(() => setMounted(false), 60_000)
+    // Nach zwölf Sekunden ohne Nutzung gibt der große Player seinen Grafikspeicher frei.
+    const release = open ? undefined : setTimeout(() => setMounted(false), 12_000)
     let id: ReturnType<typeof setTimeout> | undefined
     if (stage === 'cinema') setCinema(true)
     else id = setTimeout(() => setCinema(false), 420)

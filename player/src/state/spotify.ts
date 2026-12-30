@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, message } from '@/lib/api'
+import { api, message, rememberSizes } from '@/lib/api'
 import { clock } from '@/lib/clock'
 import { t } from '@/lib/i18n'
 import type { Repeat, Track } from '@/lib/types'
@@ -200,10 +200,15 @@ export function guest(x: Loose): Track {
 
 const bySize = (x: Loose) => [...(x.album?.images ?? [])].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))
 const largest = (x: Loose) => bySize(x)[0]?.url
-const middle = (x: Loose) => (bySize(x).findLast((i) => (i.width ?? 0) >= 300) ?? bySize(x)[0])?.url
+const middle = (x: Loose) => {
+  rememberSizes(x.album?.images)
+  return pick(x)
+}
+const pick = (x: Loose) => (bySize(x).findLast((i) => (i.width ?? 0) >= 300) ?? bySize(x)[0])?.url
 
 /** Bild in Kachelgröße. */
 export const picture = (images?: Img[] | null) => {
+  rememberSizes(images)
   const url = [...(images ?? [])].sort((a, b) => (a.width ?? 640) - (b.width ?? 640)).find((x) => (x.width ?? 640) >= 300)?.url ?? images?.[0]?.url
   return url?.startsWith('https://') ? url : null
 }
@@ -313,6 +318,7 @@ function receive(s: SdkState | null) {
   const track = s?.track_window.current_track
   if (!s || !track) {
     release()
+    unloadLater()
     return useSpotify.setState({ active: false, now: null, loading: false })
   }
   const before = useSpotify.getState()
@@ -347,7 +353,7 @@ function receive(s: SdkState | null) {
   }
 }
 
-/** Meldet die App als Spotify-Gerät an. Läuft nur im Hauptfenster. */
+/** Meldet die App als Spotify-Gerät an. Läuft nur im Hauptfenster und erst, wenn Spotify wirklich spielen soll. */
 export async function start() {
   if (sdk) return
   try {
@@ -379,7 +385,23 @@ export async function start() {
   }
 }
 
+let idle: ReturnType<typeof setTimeout> | undefined
+
+/** Räumt den Player samt Kopierschutz weg, wenn eine Weile nur lokale Musik lief. Das gibt rund 75 MB frei. */
+export function unload() {
+  sdk?.disconnect()
+  sdk = null
+  device = null
+  document.querySelectorAll(`iframe[src^="https://sdk.scdn.co"], script[src="${SCRIPT}"]`).forEach((x) => x.remove())
+  delete window.Spotify
+}
+const unloadLater = () => {
+  clearTimeout(idle)
+  idle = setTimeout(() => !useSpotify.getState().active && unload(), 120_000)
+}
+
 function ready(): Promise<string> {
+  clearTimeout(idle)
   if (device) return Promise.resolve(device)
   void start()
   return new Promise((resolve, reject) => {
@@ -483,6 +505,7 @@ export const spotify: External & { play: (what: What) => Promise<void>; enqueue:
     guard(sdk?.pause())
     useSpotify.setState({ active: false })
     release()
+    unloadLater()
   },
 }
 
@@ -559,9 +582,7 @@ export async function renew() {
 }
 
 function forget() {
-  sdk?.disconnect()
-  sdk = null
-  device = null
+  unload()
   release()
   memory.clear()
   useSpotify.setState({ connected: false, ...EMPTY })
@@ -570,7 +591,6 @@ function forget() {
 export async function connect(clientId: string) {
   await api.spotifyConnect(clientId)
   useSpotify.setState({ connected: true, ...EMPTY })
-  void start()
   void loadLibrary()
   void syncPlays()
 }

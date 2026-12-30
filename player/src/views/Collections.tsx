@@ -4,7 +4,7 @@ import { Collage, Cover, LikedCover } from '@/components/Cover'
 import { useColumns, VirtualRows } from '@/components/VirtualRows'
 import { TrackTable, type Row } from '@/components/TrackTable'
 import { Heart } from '@/components/Transport'
-import { Chips, IconButton, Menu, Segment, Select } from '@/components/ui'
+import { Chips, IconButton, Menu, Segment, Select, Swap } from '@/components/ui'
 import { api, message } from '@/lib/api'
 import { count, date, longDuration } from '@/lib/format'
 import { t } from '@/lib/i18n'
@@ -70,6 +70,7 @@ export function Library() {
       </div>
       {folders.length > 0 && <div className="mb-5"><Chips label={t('Ordner')} value={folder} onChange={setFolder} clearable options={folders.map((f) => ({ value: f, label: f }))} /></div>}
       {!list.length && <Empty title={q || filter ? t('Nichts gefunden') : t('Die Bibliothek ist leer')} text={q || filter ? t('Ändere Filter oder Suchbegriff.') : t('Binde einen Musikordner ein oder abonniere einen Podcast.')}><button type="button" className="btn btn-primary press" onClick={() => void pickFolder()}>{t('Musikordner einbinden')}</button></Empty>}
+      <Swap id={`${filter ?? ''}${view}`} order={['playlist', 'album', 'artist', 'podcast', 'book'].indexOf(filter ?? '') + (view === 'grid' ? 0.5 : 0)}>
       {view === 'grid' ? (
         <div ref={grid.ref}>
           <VirtualRows
@@ -102,6 +103,7 @@ export function Library() {
           }}
         />
       )}
+      </Swap>
     </>
   )
 }
