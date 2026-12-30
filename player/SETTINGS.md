@@ -1,0 +1,57 @@
+# Einstellungen
+
+Alle Werte wirken sofort und liegen als JSON in der lokalen Datenbank (`%LOCALAPPDATA%\dev.remixtify.player`). Beim Laden prüft die App Typ und Wertebereich, Unbekanntes fällt weg. „T“ heißt: Teil des Theme-Exports.
+
+| Bereich | Einstellung | Werte | Standard | T |
+|---|---|---|---|---|
+| Allgemein | Sprache | Deutsch, English | Deutsch | |
+| | Bewegung | System, Voll, Reduziert | System | |
+| | Hoher Kontrast | an, aus | aus | |
+| | Transparenz verringern | an, aus | aus | |
+| Wiedergabe | Überblendung | 0–20 s | 0 | |
+| | Beatmatching | an, aus | an | |
+| | Lautstärke angleichen | an, aus (−14 LUFS) | an | |
+| | Mono | an, aus | aus | |
+| | Tempo für Gesprochenes | 0,75–2,5 | 1 | |
+| Klang | Equalizer | an, aus | aus | |
+| | Modus | Basic 6 Bänder ±6 dB, Pro 8 Bänder ±12 dB | Basic | |
+| | Preset | 10 mitgelieferte, eigene | Neutral | |
+| | Vorverstärker, Limiter | an, aus | an | |
+| | Effekt | Ohne, Raum, Weite, Kassette, Nachtmodus, 0–100 % | Ohne | |
+| Texte | Aufdeckung, Bewegung, Farbe | je Ansicht, 32 Kombinationen | Maske, Anheben | ja |
+| | Schriftgröße | 70–160 % | 100 % | ja |
+| | Bewegungsstärke | 0–150 % | 100 % | ja |
+| | Übersetzung zeigen | an, aus | an | |
+| Darstellung | Modus | Liquid Glass, Classic, OLED Schwarz, Performance | Liquid Glass | ja |
+| | Palette | Nachtblau, Violett, Bernstein, Rubin, Petrol | Violett | ja |
+| | Farben aus dem Cover | an, aus | an | ja |
+| | Akzent, Hintergrund | Hexwert oder aus Palette | Palette | ja |
+| | Deckkraft | 20–100 % | 65 % | ja |
+| | Unschärfe | 0–48 px | 24 | ja |
+| | Leuchten | 0–100 % | 50 % | ja |
+| | Rundungen | 0–150 % | 100 % | ja |
+| | Breite der Seitenleiste | 232–360 px | 288 | ja |
+| | Schriftart | Inter, System, Source Serif 4, Atkinson Hyperlegible | Inter | ja |
+| | Schriftgröße | 85–135 % | 100 % | ja |
+| | Tempo der Animationen | 0,5–2 | 1 | ja |
+| | Partikeldichte | 0–100 % | 60 % | ja |
+| | Player-Design | 30 | Galaxie | ja |
+| | Kinomodus | 14 | Cover | ja |
+| Leistung | Performance-Modus | Aus, Automatisch, An | Automatisch | |
+| | Bildrate der Effekte | 30, 60, 120, 144, Bildschirm | 60 | |
+| Speicher | Folgen leeren, Cover aufräumen | | | |
+| Verbindungen | Demostücke | an, aus | | |
+| | Discord-Status und Anwendungs-ID | | aus | |
+| | Mini-Player im Vordergrund | an, aus | an | |
+| Info | Updates automatisch suchen und laden | an, aus | an | |
+| Profil | Name, Hörverlauf führen, Verlauf löschen | | Verlauf an | |
+
+**Theme-Datei** · JSON mit `format: "remixtify-theme"`, `version` und `theme`. Name, Verlauf, IDs und Suchbegriffe sind nie enthalten.
+
+## Umgebungsvariablen für Tests
+
+| Variable | Wirkung |
+|---|---|
+| `REMIXTIFY_DATA` | anderes Datenverzeichnis |
+| `REMIXTIFY_AUDIO=null` | stumme Senke statt Audiogerät |
+| `REMIXTIFY_TEST` | Fenster außerhalb des Bildschirms, ohne Fokus und Taskleiste |

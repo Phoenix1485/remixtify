@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'player/**'
+      - '!player/**/*.md'
+      - 'pages/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: 2.0.${{ github.run_number }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: player
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: player/package-lock.json
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --component clippy
+          rustup default 1.98.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: player/src-tauri
+
+      - run: npm ci
+      - run: npm run check
+
+      - name: Build signed installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          echo "{\"version\":\"$VERSION\",\"bundle\":{\"createUpdaterArtifacts\":true}}" > release.json
+          npx tauri build --config release.json
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          setup="Remixtify_${VERSION}_x64-setup.exe"
+          cp "src-tauri/target/release/bundle/nsis/$setup" "src-tauri/target/release/bundle/nsis/$setup.sig" out/
+          gh release create "v$VERSION" "out/$setup" "out/$setup.sig" --target "$GITHUB_SHA" --latest \
+            --title "Remixtify $VERSION" --notes "$(git log -1 --format=%B | grep -v '^Co-Authored-By')" \
+            || gh release upload "v$VERSION" "out/$setup" "out/$setup.sig" --clobber
+          node scripts/latest.mjs "$VERSION" "out/$setup.sig" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$setup" ../pages/latest.json
+          rm -f ../pages/.gitattributes
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

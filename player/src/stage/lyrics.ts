@@ -1,0 +1,95 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { api, on } from '@/lib/api'
+import { clock } from '@/lib/clock'
+import { clamp } from '@/lib/motion'
+import { ticker } from '@/lib/ticker'
+import type { LyricLine, Lyrics, Track, Word } from '@/lib/types'
+
+export const fill = (w: Pick<Word, 'startMs' | 'endMs'>, ms: number) => clamp((ms - w.startMs) / Math.max(1, w.endMs - w.startMs))
+
+/** Letzte Zeile, die schon begonnen hat. -1 vor der ersten Zeile. */
+export function activeLine(lines: LyricLine[], ms: number): number {
+  let lo = 0
+  let hi = lines.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (lines[mid]!.startMs <= ms) lo = mid + 1
+    else hi = mid
+  }
+  return lo - 1
+}
+
+/** Wörter einer Zeile. Ohne Wortzeiten zählt die ganze Zeile als ein Abschnitt. */
+export function wordsOf(line: LyricLine): Word[] {
+  return line.words.length ? line.words : line.text.split(/\s+/).map((text) => ({ text, startMs: line.startMs, endMs: line.startMs }))
+}
+
+export type LyricState = { status: 'loading' } | { status: 'none' } | { status: 'error' } | { status: 'ready'; lyrics: Lyrics }
+
+const cache = new Map<number, Promise<Lyrics | null>>()
+on('lyrics', ({ id }) => {
+  cache.delete(id)
+  window.dispatchEvent(new CustomEvent('lyrics-changed', { detail: id }))
+})
+
+export function useLyrics(track: Track | undefined): LyricState {
+  const id = track?.id
+  const [state, setState] = useState<{ id: number | undefined; value: LyricState }>({ id: undefined, value: { status: 'loading' } })
+  useEffect(() => {
+    if (id === undefined) return
+    let gone = false
+    const load = () => {
+      let p = cache.get(id)
+      if (!p) {
+        cache.set(id, (p = api.lyrics(id)))
+        if (cache.size > 30) cache.delete(cache.keys().next().value!)
+      }
+      p.then(
+        (l) => !gone && setState({ id, value: l ? { status: 'ready', lyrics: l } : { status: 'none' } }),
+        () => {
+          cache.delete(id)
+          if (!gone) setState({ id, value: { status: 'error' } })
+        },
+      )
+    }
+    load()
+    const changed = (e: Event) => (e as CustomEvent<number>).detail === id && load()
+    window.addEventListener('lyrics-changed', changed)
+    return () => {
+      gone = true
+      window.removeEventListener('lyrics-changed', changed)
+    }
+  }, [id])
+  return state.id === id ? state.value : { status: 'loading' }
+}
+
+/** Index der aktiven Zeile. Rendert nur bei einem Zeilenwechsel neu. */
+export function useActiveLine(lyrics: Lyrics | null): number {
+  const lines = lyrics?.synced ? lyrics.lines : null
+  const store = useMemo(() => {
+    // Ein Sprung an den Zeilenanfang darf nicht an der Rundung der Position scheitern.
+    const get = () => (lines ? activeLine(lines, (clock.held ?? clock.now()) + 8) : -1)
+    return {
+      get,
+      sub: (cb: () => void) => {
+        let last = get()
+        return ticker.add(() => {
+          const n = get()
+          if (n !== last) {
+            last = n
+            cb()
+          }
+        }, { fps: 60 })
+      },
+    }
+  }, [lines])
+  return useSyncExternalStore(store.sub, store.get)
+}
+
+/** Pause vor der nächsten Zeile, ab vier Sekunden erscheinen die drei Punkte. */
+export function gapBefore(lines: LyricLine[], next: number): { from: number; to: number } | null {
+  const line = lines[next]
+  if (!line) return null
+  const from = next > 0 ? lines[next - 1]!.endMs : 0
+  return line.startMs - from > 4000 ? { from, to: line.startMs } : null
+}

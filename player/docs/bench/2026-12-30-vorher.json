@@ -1,0 +1,145 @@
+{
+  "date": "2026-12-30T01:20:56.553Z",
+  "binary": "remixtify.exe (Release)",
+  "cpu": "AMD Ryzen 7 5800X 8-Core Processor             ",
+  "cores": 16,
+  "ram": 34279,
+  "os": "10.0.26300",
+  "audio": "stumme Senke",
+  "starts": [
+    {
+      "ready": 1479,
+      "dom": 131
+    },
+    {
+      "ready": 1389,
+      "dom": 119
+    },
+    {
+      "ready": 1365,
+      "dom": 99
+    }
+  ],
+  "rows": [
+    {
+      "name": "Start, nichts läuft",
+      "app": 41,
+      "webview": 434,
+      "cpu": 0,
+      "gpu": 0.19,
+      "fps": 240,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.5
+    },
+    {
+      "name": "Startseite, Musik läuft",
+      "app": 43,
+      "webview": 453,
+      "cpu": 2.82,
+      "gpu": 0.57,
+      "fps": 240,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.5
+    },
+    {
+      "name": "Player vinyl",
+      "app": 43,
+      "webview": 519,
+      "cpu": 11.42,
+      "gpu": 7.15,
+      "fps": 160,
+      "p50": 4.4,
+      "p95": 8.5,
+      "p99": 12.2
+    },
+    {
+      "name": "Player galaxy",
+      "app": 43,
+      "webview": 518,
+      "cpu": 2.9,
+      "gpu": 1.08,
+      "fps": 240,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.6
+    },
+    {
+      "name": "Player liquid",
+      "app": 43,
+      "webview": 509,
+      "cpu": 4.87,
+      "gpu": 0.76,
+      "fps": 240,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.5
+    },
+    {
+      "name": "Player fire",
+      "app": 43,
+      "webview": 509,
+      "cpu": 3.67,
+      "gpu": 1.15,
+      "fps": 240,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.5
+    },
+    {
+      "name": "Player galaxy, Performance-Modus",
+      "app": 43,
+      "webview": 512,
+      "cpu": 3.56,
+      "gpu": 0.44,
+      "fps": 240,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.5
+    },
+    {
+      "name": "Textansicht",
+      "app": 43,
+      "webview": 522,
+      "cpu": 6.5,
+      "gpu": 1.98,
+      "fps": 239,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.5
+    },
+    {
+      "name": "Kino Flug",
+      "app": 43,
+      "webview": 579,
+      "cpu": 8.66,
+      "gpu": 2.82,
+      "fps": 235,
+      "p50": 4.2,
+      "p95": 4.4,
+      "p99": 4.5
+    },
+    {
+      "name": "Minimiert, Musik läuft",
+      "app": 43,
+      "webview": 433,
+      "cpu": 0.37,
+      "gpu": 0
+    }
+  ],
+  "large": {
+    "tracks": 10000,
+    "ready": 3885,
+    "search": 479,
+    "scroll": {
+      "fps": 75,
+      "p50": 12.7,
+      "p95": 21.1,
+      "p99": 45.9
+    },
+    "app": 43,
+    "webview": 1010,
+    "dom": 31
+  }
+}
