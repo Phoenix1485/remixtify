@@ -5,12 +5,12 @@ services:
       args:
         SITE_URL: '${SITE_URL:?SITE_URL is required}'
     expose:
-      - '80'
+      - '8080'
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/healthz']
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/healthz']
       interval: 10s
       timeout: 3s
       retries: 5
